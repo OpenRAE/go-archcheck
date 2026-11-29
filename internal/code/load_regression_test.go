@@ -8,6 +8,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/OpenRAE/go-archcheck/internal/finding"
+	"github.com/OpenRAE/go-archcheck/internal/model"
 )
 
 // TestRegressionLoadReadsFilesOfOtherPorts checks that Load reads the Go files
@@ -82,7 +83,16 @@ func TestRegressionLoadUsesEffectiveBuildTagsForOtherPorts(t *testing.T) {
 		finding.UnreadPath: {"internal/core/pay/nofeature.go", "internal/core/pay/v4.go"},
 	}
 	got := make(map[string][]string)
-	for _, f := range Check(testModel(), "model.yaml", g) {
+	m := &model.Model{
+		Version: 1,
+		Module:  "example.com/shop",
+		Layers:  []model.Layer{{ID: "core", Directory: "internal/core"}},
+		Rules: []model.Rule{{
+			ID: "no-env", Description: "No environment.", Fix: "Pass values.",
+			Scope: model.Scope{Layers: []string{"core"}}, ForbidSymbols: []string{"os.Getenv"},
+		}},
+	}
+	for _, f := range Check(m, "model.yaml", g) {
 		if _, ok := want[f.Rule]; ok {
 			got[f.Rule] = append(got[f.Rule], f.Location)
 		}
