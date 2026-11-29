@@ -61,6 +61,7 @@ A build constraint or file name suffix can exclude a Go file from that load.
 
 For an excluded file, the checker selects the first matching port from its Go 1.27 port list.
 It gives priority to first-class ports. It loads the package for that port with cgo disabled.
+
 The go command selects the files for each port with the effective build settings of that port.
 These settings include the tags in `GOFLAGS` and the architecture feature tags of the port, for example `amd64.v1`.
 
