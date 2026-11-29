@@ -25,7 +25,7 @@ OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 def git(repo, *args, check=True):
     """Run one Git command in the repository and return the completed process."""
     return subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=check
+        ["git", *args], cwd=repo, capture_output=True, text=True, check=check
     )
 
 
