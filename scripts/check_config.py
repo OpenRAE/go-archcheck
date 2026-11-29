@@ -28,7 +28,7 @@ ALWAYS = "always()"
 # release runs only in OpenRAE/go-archcheck. The guard uses the repository ID, because a
 # rename keeps the ID and each fork has another one. So a rename cannot skip an upstream check.
 UPSTREAM = "github.repository_id == '1442018845'"
-# A job condition must be true on each upstream merge group, so the queue always gets a real
+# A job condition must be true on each upstream pull request, so the check always gets a real
 # result. The SonarCloud job also skips pull requests from other repositories, which get no token.
 JOB_CONDITIONS = {
     "SonarCloud": f"{UPSTREAM} && (github.event_name != 'pull_request' || "
@@ -71,26 +71,21 @@ UniqueKeysLoader.add_constructor(
 
 
 def check_producers(root: Path, contexts: set[str], branch: str) -> None:
-    """Require a known, blocking producer on pull requests and merge groups for each context."""
+    """Require a known, blocking producer on pull requests for each context."""
     for context in sorted(contexts):
-        assert context in PRODUCERS, f"No merge group producer configured for {context}"
+        assert context in PRODUCERS, f"No producer configured for {context}"
         filename, job_id = PRODUCERS[context]
         document = yaml.load(
             (root / ".github/workflows" / filename).read_text(encoding="utf-8"),
             Loader=UniqueKeysLoader,
         )
         events = document.get("on", document.get(True, {}))
-        for event in ("pull_request", "merge_group"):
-            assert event in events, f"{context} must run on {event}"
-            options = events[event] or {}
-            assert not {"paths", "paths-ignore", "branches-ignore"} & options.keys(), (
-                f"{context} must not filter {event} checks"
-            )
-            assert branch in options.get("branches", [branch]), f"{context} must run for {branch}"
-            if event == "merge_group":
-                assert "checks_requested" in options.get("types", ["checks_requested"]), (
-                    f"{context} must run on merge_group checks_requested"
-                )
+        assert "pull_request" in events, f"{context} must run on pull_request"
+        options = events["pull_request"] or {}
+        assert not {"paths", "paths-ignore", "branches-ignore"} & options.keys(), (
+            f"{context} must not filter pull_request checks"
+        )
+        assert branch in options.get("branches", [branch]), f"{context} must run for {branch}"
         job = document["jobs"][job_id]
         assert job.get("name", job_id) == context, f"Producer must report {context}"
         assert job.get("if", ALWAYS) == JOB_CONDITIONS.get(context, ALWAYS), f"{context} must not skip its check"
@@ -118,23 +113,6 @@ def check_merge_methods(branch: str, methods: list[str] | None) -> None:
     ), f"{branch} allowed merge methods must be null or a list of known methods"
 
 
-def check_dev_queue(queue: dict | None) -> None:
-    """Require an active dev queue that groups several passing pull requests."""
-    assert queue is not None, "dev must use an active merge queue before relaxing strict checks"
-    counts = {"max_entries_to_build", "min_entries_to_merge", "max_entries_to_merge",
-              "min_entries_to_merge_wait_minutes", "check_response_timeout_minutes"}
-    assert set(queue) == counts | {"merge_method", "grouping_strategy"}, "Unknown queue settings"
-    for name in counts:
-        assert type(queue[name]) is int and queue[name] >= (0 if name.endswith("wait_minutes") else 1), (
-            f"Queue {name} must be a valid integer"
-        )
-    assert queue["max_entries_to_build"] > 1, "dev must allow concurrent queue builds"
-    assert queue["max_entries_to_merge"] > 1, "dev must allow multiple pull requests per merge"
-    assert queue["min_entries_to_merge"] <= queue["max_entries_to_merge"], "Invalid merge limits"
-    assert queue["grouping_strategy"] == "ALLGREEN", "Every queued pull request must pass"
-    assert queue["merge_method"] in {"SQUASH", "MERGE", "REBASE"}, "Unknown queue merge method"
-
-
 def check_branch_settings(root: Path, settings: dict) -> None:
     """Check the baseline or the same projection of live effective settings."""
     assert set(settings) == {"branches"}, "Protection settings must declare branches only"
@@ -154,14 +132,11 @@ def check_branch_settings(root: Path, settings: dict) -> None:
         assert len(contexts) == len(checks["contexts"]), f"{branch} has duplicate required checks"
         expected = set(PRODUCERS) if branch == "dev" else MAIN_CHECKS
         assert expected <= contexts, f"{branch} lost required checks: {sorted(expected - contexts)}"
-        queue = protection["merge_queue"]
+        assert protection["merge_queue"] is None, f"{branch} must stay outside the merge queue"
+        assert checks["strict"] is True, f"{branch} must require strict status checks"
         if branch == "dev":
-            assert checks["strict"] is False, "dev must not require strict status checks"
-            check_dev_queue(queue)
             check_producers(root, contexts, branch)
         else:
-            assert queue is None, "main must stay outside the merge queue"
-            assert checks["strict"] is True, "main must retain strict status checks"
             assert contexts == MAIN_CHECKS, f"Unknown main checks: {sorted(contexts - MAIN_CHECKS)}"
 
 

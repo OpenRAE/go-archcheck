@@ -10,11 +10,12 @@ The [architecture design records](../../architecture/designs) explain changes to
 | [0001](0001-one-model-for-structure-and-checks.md) | One model states the architecture and configures the checks. See the [initial model](../../architecture/designs/0001-initial-model.md). |
 | [0002](0002-schema-validation.md) | The JSON schema validates the structure of each model. See the [schema and components](../../architecture/designs/0002-schema-and-components.md). |
 | [0003](0003-custom-mechanisms.md) | Four small mechanisms stay custom, because no maintained library fits them. |
-| [0004](0004-dev-merge-queue.md) | Pull requests to `dev` merge through a merge queue. |
+| [0004](0004-dev-merge-queue.md) | Pull requests to `dev` merge through a merge queue. Replaced by 0009. |
 | [0005](0005-design-number-reservations.md) | Annotated tags in GitHub reserve design numbers. See the [reservation design](../../architecture/designs/0004-github-reservations.md). |
 | [0006](0006-optional-maintainer-workflows.md) | Forks and contributors need no maintainer services. |
 | [0007](0007-rename-to-go-archcheck.md) | The repository and the module are `go-archcheck`. See the [module rename](../../architecture/designs/0005-rename-module.md). |
 | [0008](0008-documentation-by-reader-need.md) | The documentation has a separate page for each reader need. |
+| [0009](0009-strict-dev-without-merge-queue.md) | Pull requests to `dev` merge with strict status checks and no merge queue. |
 
 ## Module map
 
@@ -23,4 +24,4 @@ The records below apply to that module.
 
 | Path | Implementation files | Records |
 | --- | --- | --- |
-| `.` | [`architecture/model.yaml`](../../architecture/model.yaml), [`Makefile`](../../Makefile), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`scripts/check_config.py`](../../scripts/check_config.py), [`cmd/archcheck/reserve.go`](../../cmd/archcheck/reserve.go) | 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008 |
+| `.` | [`architecture/model.yaml`](../../architecture/model.yaml), [`Makefile`](../../Makefile), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`scripts/check_config.py`](../../scripts/check_config.py), [`cmd/archcheck/reserve.go`](../../cmd/archcheck/reserve.go) | 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009 |

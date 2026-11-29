@@ -34,9 +34,9 @@ Thus a rename cannot turn an upstream check into a skipped pass.
 | `scorecard.yml` | `scorecard` | The published upstream results |
 
 `scripts/check_config.py` holds the exact condition of each of these jobs, and CI rejects a different condition.
-Upstream merge groups still run each required producer.
+Upstream pull requests still run each required producer.
 
-A push or a manual run compares with its own commit, because its pull request or merge group checks already ran.
+A push or a manual run compares with its own commit, because its pull request checks already ran.
 Thus a fork without a `dev` branch passes the regression and architecture checks.
 
 `.ground-control.yaml`, `.gc/plan_rules.md` and `.github/ground-control/` stay as inert maintainer configuration.
