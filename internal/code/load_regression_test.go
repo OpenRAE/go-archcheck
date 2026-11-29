@@ -50,6 +50,40 @@ func TestRegressionLoadReadsFilesOfOtherPorts(t *testing.T) {
 	}
 }
 
+// TestRegressionLoadQualifiesUnsafeBuiltins checks that Load names a builtin
+// function of the unsafe package by its qualified name, also through an import
+// alias, and names a builtin function of the universe scope by its name.
+func TestRegressionLoadQualifiesUnsafeBuiltins(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loads packages with the go command")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":   "module example.com/builtins\n\ngo 1.27.0\n",
+		"p/p.go":   "package p\n\nimport \"unsafe\"\n\nvar _ = unsafe.Sizeof(1)\n",
+		"p/q.go":   "package p\n\nimport u \"unsafe\"\n\nvar _ = u.Alignof(1)\n",
+		"p/len.go": "package p\n\nvar _ = len(\"a\")\n",
+	})
+	g, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	got := make(map[string][]Symbol)
+	for _, p := range g.Packages {
+		for _, f := range p.Files {
+			got[f.Name] = f.Symbols
+		}
+	}
+	want := map[string][]Symbol{
+		"p/len.go": {{Name: "len", Line: 3}},
+		"p/p.go":   {{Name: "unsafe.Sizeof", Line: 5}},
+		"p/q.go":   {{Name: "unsafe.Alignof", Line: 5}},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("symbols mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // writeFiles writes each file, by its slash-separated name relative to dir.
 func writeFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()

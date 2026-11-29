@@ -354,14 +354,18 @@ func fileOf(p *packages.Package, syntax *ast.File, name string, modules map[stri
 	return f
 }
 
-// symbolName returns the name of a builtin function, or the "importpath.Name"
-// of a package-level function or variable of another package. It returns the
-// empty string for every other object. A method of a predeclared type, such
-// as error.Error, has no package. For a nil package, Scope returns the
-// universe scope, which does not hold the method.
+// symbolName returns the name of a builtin function of the universe scope, or
+// the "importpath.Name" of a builtin function of the unsafe package or of a
+// package-level function or variable of another package. It returns the empty
+// string for every other object. A method of a predeclared type, such as
+// error.Error, has no package. For a nil package, Scope returns the universe
+// scope, which does not hold the method.
 func symbolName(obj types.Object, self *types.Package) string {
 	switch o := obj.(type) {
 	case *types.Builtin:
+		if pkg := o.Pkg(); pkg != nil {
+			return pkg.Path() + "." + o.Name()
+		}
 		return o.Name()
 	case *types.Func, *types.Var:
 		if pkg := o.Pkg(); pkg != self && pkg.Scope().Lookup(o.Name()) == o {
