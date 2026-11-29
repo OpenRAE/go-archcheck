@@ -77,8 +77,8 @@ github.com/MirrexOne/unqueryvet v1.5.4 h1:38QOxShO7JmMWT+eCdDMbcUgGCOeJphVkzzRgy
 github.com/MirrexOne/unqueryvet v1.5.4/go.mod h1:fs9Zq6eh1LRIhsDIsxf9PONVUjYdFHdtkHIgZdJnyPU=
 github.com/OpenPeeDeeP/depguard/v2 v2.2.1 h1:vckeWVESWp6Qog7UZSARNqfu/cZqvki8zsuj3piCMx4=
 github.com/OpenPeeDeeP/depguard/v2 v2.2.1/go.mod h1:q4DKzC4UcVaAvcfd41CZh0PWpGgzrVxUYBlgKNGquUo=
-github.com/OpenRAE/go-rae-gremlins v0.7.0 h1:xMYQ2n0xxE5uCAv8KiJBd+MFfMfVyHvKi/5NnOPRpgc=
-github.com/OpenRAE/go-rae-gremlins v0.7.0/go.mod h1:0pBj5hm9l7mxjOoCLQXhwmKDl8uAi3PKFYx989/weus=
+github.com/OpenRAE/go-rae-gremlins v0.10.1-0.20261129040053-3288a0b53c55 h1:MyOkS/5Maey1R8ocKG1cewDwUQVpudV7HDYAlgvJSBI=
+github.com/OpenRAE/go-rae-gremlins v0.10.1-0.20261129040053-3288a0b53c55/go.mod h1:ZF6ofZdL4jdHPzGKBGPbUQxDAFz1tF50s6m70C7G+U8=
 github.com/OpenRAE/rae/implementations/tooling/go v0.0.0-20261101073621-4a6123c2d364 h1:WrdqZLPxAPGNhII1PQXu6QRm313Xa9Sh5DaKcNlQNHE=
 github.com/OpenRAE/rae/implementations/tooling/go v0.0.0-20261101073621-4a6123c2d364/go.mod h1:MUhNYYwW5oC5b0KGsn8FHshBr4XhOFFNAsjED/3qVqA=
 github.com/alecthomas/assert/v2 v2.11.0 h1:2Q9r3ki8+JYXvGsDyBXwH3LcJ+WK5D0gc5E8vS6K3D0=

@@ -36,7 +36,7 @@ require (
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/MirrexOne/unqueryvet v1.5.4 // indirect
 	github.com/OpenPeeDeeP/depguard/v2 v2.2.1 // indirect
-	github.com/OpenRAE/go-rae-gremlins v0.7.0 // indirect
+	github.com/OpenRAE/go-rae-gremlins v0.10.1-0.20261129040053-3288a0b53c55 // indirect
 	github.com/OpenRAE/rae/implementations/tooling/go v0.0.0-20261101073621-4a6123c2d364 // indirect
 	github.com/alecthomas/chroma/v2 v2.27.0 // indirect
 	github.com/alecthomas/go-check-sumtype v0.5.1-0.20260828200218-ae6904d28606 // indirect

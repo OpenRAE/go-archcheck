@@ -56,6 +56,7 @@ func TestValidateDefects(t *testing.T) {
 		{"layer uses itself", "uses: [core]\n    isolated", "uses: [adapter]\n    isolated", `uses "adapter", which is not another layer`},
 		{"layer cycle", "    uses: []\n    external:\n      - path: example.com/money", "    uses: [adapter]\n    external:\n      - path: example.com/money", "use each other in a cycle"},
 		{"external standard", "path: example.com/money/...", "path: net/http", "outside the standard library"},
+		{"external import path", "path: example.com/money/...", "path: example.com/money./...", "not an import path outside the standard library"},
 		{"component container", "containers: [server]", "containers: [ghost]", `unknown container "ghost"`},
 		{"component package outside", "packages: [example.com/shop/internal/core/cart]", "packages: [example.com/other/cart]", "is not an import path in module"},
 		{"component two layers", "packages: [example.com/shop/internal/core/cart]", "packages: [example.com/shop/internal/core/cart, example.com/shop/internal/adapter/db]", "exactly one layer"},
