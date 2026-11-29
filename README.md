@@ -1,32 +1,21 @@
 # go-archcheck
 
-To get started and run a scenario, see [LilRÆ](https://github.com/openrae/lilrae).
-
-`archcheck` checks a Go module against its architecture model, `architecture/model.yaml`.
-The model states the layers, the components, the external modules that each layer can use, and the forbidden imports and symbols.
-Each structural change to the model needs a design record in the same change.
+`archcheck` checks a Go module against its architecture model.
+The model defines layers, components, permitted dependencies, and rules for imports and symbols.
+The checker can also require a design record for each structural change to the model.
 
 ## Install and run
 
-```sh
-go install github.com/OpenRAE/go-archcheck/cmd/archcheck@VERSION
-archcheck
-```
-
-Run the command from the module root.
-The exit status is 0 with no findings, 1 with findings or an error, and 2 for a usage error.
-
-To reserve the next design number for an issue, so that two branches cannot use the same number:
-
-```sh
-GH_TOKEN=... archcheck reserve -repo owner/name -issue N
-```
+See the [installation steps](docs/check-module.md#install) and the [steps to check your module](docs/check-module.md#run-the-check).
 
 ## Documentation
 
-- [Model format, checks and flags](docs/model.md)
-- [Design decisions](docs/decisions/README.md)
+- [Learn to check a small Go module](docs/tutorial.md)
+- [Check an existing Go module](docs/check-module.md)
+- [Model, checks, records, and command reference](docs/model.md)
+- [Reasons for the checker design](docs/decisions/README.md)
 - [The model of this repository](architecture/model.yaml)
+- [LilRÆ](https://github.com/openrae/lilrae)
 
 ## Contribute
 

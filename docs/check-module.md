@@ -1,0 +1,110 @@
+# Check an existing Go module
+
+Use `archcheck` to compare the Go packages in your module with its architecture model.
+
+## Install
+
+Install Go 1.27 or a later compatible version.
+
+Add the Go binary directory to `PATH` if necessary. Use the directory that `go env GOBIN` prints.
+If it prints an empty line, use the `bin` directory under the first path that `go env GOPATH` prints.
+
+### Install a release
+
+For a release with the `github.com/OpenRAE/go-archcheck` module path, replace `VERSION` with its [release tag](https://github.com/OpenRAE/go-archcheck/releases).
+
+```sh
+go install github.com/OpenRAE/go-archcheck/cmd/archcheck@VERSION
+```
+
+For basic checks with release `v1.0.0`, use its earlier module path.
+
+```sh
+go install github.com/OpenRAE/go-rae-archcheck/cmd/archcheck@v1.0.0
+```
+
+For reservation commands, use a release with reservation support or [install from a reviewed checkout](#install-from-a-source-checkout).
+
+### Install from a source checkout
+
+For a revision without a release, select a reviewed revision in a [go-archcheck checkout](https://github.com/OpenRAE/go-archcheck).
+Open a shell at the root of that checkout.
+Install the command with Go workspace mode disabled.
+
+```sh
+GOWORK=off go install ./cmd/archcheck
+```
+
+## Set up the model
+
+Change to the directory that contains the target module's `go.mod`.
+If the module has no model, create `architecture/model.yaml` there.
+Use the [tutorial model](tutorial.md#create-the-module) as a starting point.
+
+Set `module` to the module path in `go.mod`.
+Give each package a layer directory that contains it.
+If the module has a package at its root, move that package into a subdirectory before the code check.
+
+Use [the model reference](model.md#contents) to describe permitted dependencies and the rules for your module.
+
+## Run the check
+
+Run the checker from the target module root.
+
+```sh
+archcheck
+```
+
+This check needs no GitHub token. Go can need access to the module's dependencies when it loads packages.
+If the checker reports a finding, use its location and fix message to identify the change to make.
+
+To check only the model and design records, use this command.
+
+```sh
+archcheck -code=false
+```
+
+See the [command reference](model.md#command) for other paths, base revision inputs, and exit statuses.
+
+## Reserve a design number
+
+Use `archcheck reserve` when a design record needs a number reserved in GitHub.
+Set `GH_TOKEN` in the command environment before you run it.
+The token needs write access to the contents of the target GitHub repository.
+
+Run the command from the target module root.
+Replace `owner/name` with your GitHub repository and `12` with the issue number.
+
+```sh
+archcheck reserve -repo owner/name -issue 12
+```
+
+The command prints the reserved number as four digits. Use it in the [design record file name](model.md#design-records).
+If the command reports an unknown outcome, leave that number unused.
+
+## Check reservation tags
+
+Use `-reservations` to check that each design record has a reservation tag for its issue.
+Before you enable this check, make sure there is a reservation tag for each existing design record.
+
+Fetch the tags from the remote that holds the reservations. This example uses `origin`.
+Use your Git credentials if the remote requires them.
+
+This command updates local `design/*` tags to match the remote tags.
+It removes local `design/*` tags that are absent from that remote.
+
+```sh
+git fetch --prune origin '+refs/tags/design/*:refs/tags/design/*'
+```
+
+When the fetch succeeds, write the local reservation tags to a file.
+
+```sh
+git for-each-ref --format='%(refname)%09%(objecttype)%09%(contents:subject)' refs/tags/design/ > reservations.txt
+```
+
+Run the checker with that file. This command needs no GitHub token.
+
+```sh
+archcheck -reservations reservations.txt
+```
