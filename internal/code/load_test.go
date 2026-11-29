@@ -145,9 +145,15 @@ func TestPorts(t *testing.T) {
 	}
 }
 
-func TestPortMatch(t *testing.T) {
+func TestPortIncludes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("lists files with the go command")
+	}
+	t.Setenv("GOFLAGS", "-tags=feature")
+	t.Setenv("GOAMD64", "v1")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
+		"go.mod":              "module example.com/match\n\ngo 1.27.0\n",
 		"a/a_windows.go":      "package a\n",
 		"a/b_windows.go":      "package a\n",
 		"a/ignored.go":        "//go:build ignore\n\npackage a\n",
@@ -155,39 +161,92 @@ func TestPortMatch(t *testing.T) {
 		"c/c_linux.go":        "package c\n",
 		"cgo/tag.go":          "//go:build cgo\n\npackage cgo\n",
 		"cgo/import.go":       "package cgo\n\nimport \"C\"\n",
+		"tags/feature.go":     "//go:build windows && feature\n\npackage tags\n",
+		"tags/nofeature.go":   "//go:build windows && !feature\n\npackage tags\n",
+		"tags/v1.go":          "//go:build windows && amd64.v1\n\npackage tags\n",
+		"tags/v4.go":          "//go:build windows && amd64.v4\n\npackage tags\n",
 		"top_windows.go":      "package top\n",
 	})
 	windows := port{goos: "windows", goarch: "amd64"}
 	tests := []struct {
-		name         string
-		names        []string
-		wantPatterns []string
-		wantMatched  []string
+		name  string
+		names []string
+		want  []string
 	}{
-		{"none", nil, nil, nil},
 		{
-			"one pattern for each directory",
-			[]string{"a/a_windows.go", "a/b_windows.go", "b/b_windows_test.go"},
-			[]string{"./a", "./b"},
-			[]string{"a/a_windows.go", "a/b_windows.go", "b/b_windows_test.go"},
+			"windows files",
+			[]string{"a/a_windows.go", "a/b_windows.go", "b/b_windows_test.go", "top_windows.go"},
+			[]string{"a/a_windows.go", "a/b_windows.go", "b/b_windows_test.go", "top_windows.go"},
 		},
-		{"module root", []string{"top_windows.go"}, []string{"."}, []string{"top_windows.go"}},
-		{"other port", []string{"c/c_linux.go"}, nil, nil},
-		{"ignore tag", []string{"a/ignored.go", "c/c_linux.go"}, nil, nil},
-		{"cgo tag is off", []string{"cgo/tag.go"}, nil, nil},
-		{"cgo import is not read", []string{"cgo/import.go"}, []string{"./cgo"}, []string{"cgo/import.go"}},
-		{"missing file", []string{"d/d_windows.go"}, nil, nil},
+		{"other port", []string{"c/c_linux.go"}, []string{}},
+		{"ignore tag", []string{"a/ignored.go", "c/c_linux.go"}, []string{}},
+		{"cgo tag is off", []string{"cgo/tag.go"}, []string{}},
+		{"cgo import", []string{"cgo/import.go"}, []string{}},
+		{"user tag", []string{"tags/feature.go", "tags/nofeature.go"}, []string{"tags/feature.go"}},
+		{"architecture feature tag", []string{"tags/v1.go", "tags/v4.go"}, []string{"tags/v1.go"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			patterns, matched := windows.match(dir, tc.names)
-			if diff := cmp.Diff(tc.wantPatterns, patterns); diff != "" {
-				t.Errorf("match(%q) patterns mismatch (-want +got):\n%s", tc.names, diff)
+			got, err := windows.includes(dir, tc.names)
+			if err != nil {
+				t.Fatalf("includes(%q) error = %v", tc.names, err)
 			}
-			if diff := cmp.Diff(tc.wantMatched, matched); diff != "" {
-				t.Errorf("match(%q) files mismatch (-want +got):\n%s", tc.names, diff)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("includes(%q) mismatch (-want +got):\n%s", tc.names, diff)
 			}
 		})
+	}
+}
+
+func TestIncludedFiles(t *testing.T) {
+	if testing.Short() {
+		t.Skip("lists files with the go command")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":         "module example.com/match\n\ngo 1.27.0\n",
+		"a/a_windows.go": "package a\n",
+		"a/a_plan9.go":   "package a\n",
+	})
+	ps := []port{{goos: "windows", goarch: "amd64"}, {goos: "linux", goarch: "arm"}, {goos: "plan9", goarch: "386"}}
+	got, err := includedFiles(dir, ps, []string{"a/a_windows.go", "a/a_plan9.go", "unlisted"})
+	if err != nil {
+		t.Fatalf("includedFiles() error = %v", err)
+	}
+	want := [][]string{{"a/a_windows.go"}, {}, {"a/a_plan9.go"}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("includedFiles() mismatch (-want +got):\n%s", diff)
+	}
+	got, err = includedFiles(dir, ps, []string{"unlisted"})
+	if err != nil || len(got) != len(ps) || slices.ContainsFunc(got, func(names []string) bool { return names != nil }) {
+		t.Errorf("includedFiles() with no Go file = %q, %v, want no files and no error", got, err)
+	}
+}
+
+func TestIncludedFilesError(t *testing.T) {
+	if testing.Short() {
+		t.Skip("lists files with the go command")
+	}
+	t.Setenv("GOFLAGS", "-nosuchflag")
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":         "module example.com/match\n\ngo 1.27.0\n",
+		"a/a_windows.go": "package a\n",
+	})
+	ps := []port{{goos: "windows", goarch: "amd64"}, {goos: "plan9", goarch: "386"}}
+	_, err := includedFiles(dir, ps, []string{"a/a_windows.go"})
+	if err == nil || !strings.HasPrefix(err.Error(), "for windows/amd64: list the files of ./a") {
+		t.Errorf("includedFiles() with a bad GOFLAGS = %v, want an error for windows/amd64 that names ./a", err)
+	}
+}
+
+func TestDirPatterns(t *testing.T) {
+	got := dirPatterns([]string{"a/x.go", "a/y.go", "top.go", "b/c/z.go", "x.go"})
+	if diff := cmp.Diff([]string{"./a", ".", "./b/c"}, got); diff != "" {
+		t.Errorf("dirPatterns() mismatch (-want +got):\n%s", diff)
+	}
+	if got := dirPatterns(nil); got != nil {
+		t.Errorf("dirPatterns(nil) = %q, want nil", got)
 	}
 }
 
