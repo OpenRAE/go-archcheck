@@ -1,4 +1,4 @@
-"""Reject merge queue regressions and compare live protection outside CI."""
+"""Reject branch protection regressions and compare live protection outside CI."""
 
 import copy
 import io
@@ -20,6 +20,18 @@ ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "OpenRAE/go-archcheck"
 
 
+# The settings of the merge queue that decision 0004 used, for mutation fixtures.
+QUEUE = {
+    "merge_method": "SQUASH",
+    "max_entries_to_build": 5,
+    "min_entries_to_merge": 1,
+    "max_entries_to_merge": 5,
+    "min_entries_to_merge_wait_minutes": 5,
+    "grouping_strategy": "ALLGREEN",
+    "check_response_timeout_minutes": 60,
+}
+
+
 def settings():
     """Return the committed protection baseline for mutation fixtures."""
     return json.loads((ROOT / check_config.BASELINE).read_text())
@@ -31,23 +43,17 @@ class PolicyTest(unittest.TestCase):
 
     def test_invalid_branch_settings_fail(self):
         mutations = [
-            ("no dev queue", lambda value: value["dev"].update(merge_queue=None)),
-            ("strict dev", lambda value: value["dev"]["required_status_checks"].update(strict=True)),
+            ("dev queue", lambda value: value["dev"].update(merge_queue=QUEUE)),
+            ("main queue", lambda value: value["main"].update(merge_queue=QUEUE)),
+            ("relaxed dev", lambda value: value["dev"]["required_status_checks"].update(strict=False)),
             ("relaxed main", lambda value: value["main"]["required_status_checks"].update(strict=False)),
-            ("main queue", lambda value: value["main"].update(merge_queue=value["dev"]["merge_queue"])),
-            ("single build", lambda value: value["dev"]["merge_queue"].update(max_entries_to_build=1)),
-            ("single merge", lambda value: value["dev"]["merge_queue"].update(max_entries_to_merge=1)),
-            ("failed groups", lambda value: value["dev"]["merge_queue"].update(grouping_strategy="HEADGREEN")),
             ("lost dev check", lambda value: value["dev"]["required_status_checks"]["contexts"].remove("SonarCloud")),
             ("lost gate", lambda value: value["dev"]["required_status_checks"]["contexts"].remove("maintainer-gate")),
             ("lost main check", lambda value: value["main"]["required_status_checks"]["contexts"].remove("CodeQL")),
             ("unknown dev check", lambda value: value["dev"]["required_status_checks"]["contexts"].append("Unknown")),
             ("unknown main check", lambda value: value["main"]["required_status_checks"]["contexts"].append("Unknown")),
-            ("boolean count", lambda value: value["dev"]["merge_queue"].update(min_entries_to_merge=True)),
-            ("integer strict", lambda value: value["dev"]["required_status_checks"].update(strict=0)),
-            ("invalid limits", lambda value: value["dev"]["merge_queue"].update(min_entries_to_merge=6)),
-            ("unknown method", lambda value: value["dev"]["merge_queue"].update(merge_method="UNKNOWN")),
-            ("unknown field", lambda value: value["dev"]["merge_queue"].update(ignored_setting=True)),
+            ("integer strict", lambda value: value["dev"]["required_status_checks"].update(strict=1)),
+            ("unknown field", lambda value: value["dev"].update(ignored_setting=True)),
             ("duplicate check", lambda value: value["dev"]["required_status_checks"]["contexts"].append("Check")),
             ("no merge methods", lambda value: value["dev"].update(allowed_merge_methods=[])),
             ("unknown merge method", lambda value: value["dev"].update(allowed_merge_methods=["fast-forward"])),
@@ -72,14 +78,14 @@ class PolicyTest(unittest.TestCase):
             check_config.main()
         read.assert_not_called()
 
-    def test_live_check_compares_the_baseline_including_queue_limits(self):
+    def test_live_check_compares_the_baseline(self):
         with patch.object(check_config, "read_branch_settings", return_value=settings()) as read, \
                 patch.object(sys, "stdout", io.StringIO()) as output:
             check_config.main(live=REPOSITORY)
         read.assert_called_once_with(REPOSITORY)
         self.assertIn("Live GitHub protection matches the baseline", output.getvalue())
         for change in (
-            lambda value: value["dev"]["merge_queue"].update(max_entries_to_build=6),
+            lambda value: value["dev"].update(allowed_merge_methods=["merge", "squash"]),
             lambda value: value["main"].update(allowed_merge_methods=["merge"]),
         ):
             drift = settings()
@@ -93,15 +99,13 @@ class PolicyTest(unittest.TestCase):
             original = yaml.safe_load((ROOT / ".github/workflows" / filename).read_text())
             mutations = [
                 ("missing pull request", lambda value: value[True].pop("pull_request")),
-                ("missing merge group", lambda value: value[True].pop("merge_group")),
-                ("wrong merge event", lambda value: value[True]["merge_group"].update(types=["destroyed"])),
-                ("wrong branch", lambda value: value[True]["merge_group"].update(branches=["main"])),
+                ("wrong branch", lambda value: value[True].update(pull_request={"branches": ["main"]})),
                 ("path filter", lambda value: value[True].update(pull_request={"paths-ignore": ["CHANGELOG.md"]})),
-                ("ignored branch", lambda value: value[True]["merge_group"].update({"branches-ignore": ["dev"]})),
+                ("ignored branch", lambda value: value[True].update(pull_request={"branches-ignore": ["dev"]})),
                 ("renamed context", lambda value: value["jobs"][job_id].update(name="Different check")),
                 ("skip job", lambda value: value["jobs"][job_id].update({"if": "false"})),
-                ("skip merge group", lambda value: value["jobs"][job_id].update(
-                    {"if": "github.event_name == 'pull_request'"})),
+                ("skip pull request", lambda value: value["jobs"][job_id].update(
+                    {"if": "github.event_name != 'pull_request'"})),
                 ("other repository", lambda value: value["jobs"][job_id].update(
                     {"if": "github.repository_id == '1'"})),
                 ("allow failure", lambda value: value["jobs"][job_id].update({"continue-on-error": True})),
@@ -179,23 +183,24 @@ target = branch + ("_rules" if rules else "_protection")
 if target == os.environ.get("FAIL_API"):
     sys.exit(1)
 value = json.loads(os.environ["TEST_SNAPSHOT"])["branches"][branch]
+mutation = os.environ.get("RULE_MUTATION")
 if not rules:
     checks = dict(value["required_status_checks"])
+    if mutation == "relaxed" or (mutation == "classic relaxed" and branch == "dev"):
+        checks["strict"] = False
     checks["contexts"] = [context for context in checks["contexts"] if context != "maintainer-gate"]
     print(json.dumps({"required_status_checks": checks}))
 else:
     assert "--paginate" in sys.argv and "--slurp" in sys.argv
     data = []
     if branch == "dev":
-        mutation = os.environ.get("RULE_MUTATION")
         data.append({"type": "required_status_checks", "parameters": {
-            "strict_required_status_checks_policy": 1 if mutation == "malformed" else mutation == "strict",
+            "strict_required_status_checks_policy": 1 if mutation == "malformed" else mutation == "classic relaxed",
             "required_status_checks": [{"context": "maintainer-gate"}],
         }})
-    if value["merge_queue"] is not None:
-        data.append({"type": "merge_queue", "parameters": value["merge_queue"]})
-        if os.environ.get("RULE_MUTATION") == "duplicate":
-            data.append(data[-1])
+        queue = json.loads(os.environ["TEST_QUEUE"])
+        for _ in range({"queue": 1, "duplicate": 2}.get(mutation, 0)):
+            data.append({"type": "merge_queue", "parameters": queue})
     if value["allowed_merge_methods"] is not None:
         data.append({"type": "pull_request", "parameters": {"allowed_merge_methods": ["merge", "rebase", "squash"]}})
         data.append({"type": "pull_request", "parameters": {"allowed_merge_methods": value["allowed_merge_methods"]}})
@@ -204,7 +209,7 @@ else:
         stub.chmod(0o700)
         environment = patch.dict(os.environ, {
             "PATH": f"{root}{os.pathsep}{os.environ['PATH']}", "TEST_SNAPSHOT": json.dumps(settings()),
-            "FAIL_API": "", "RULE_MUTATION": "",
+            "FAIL_API": "", "RULE_MUTATION": "", "TEST_QUEUE": json.dumps(QUEUE),
         })
         environment.start()
         self.addCleanup(environment.stop)
@@ -221,9 +226,18 @@ else:
                 with self.assertRaises(subprocess.CalledProcessError):
                     check_config.main(live=REPOSITORY)
 
-    def test_strict_ruleset_cannot_hide_behind_relaxed_classic_protection(self):
-        with patch.dict(os.environ, {"RULE_MUTATION": "strict"}):
-            with self.assertRaisesRegex(AssertionError, "dev must not require strict"):
+    def test_strict_ruleset_counts_when_classic_protection_is_relaxed(self):
+        with patch.dict(os.environ, {"RULE_MUTATION": "classic relaxed"}):
+            self.assertEqual(check_config.read_branch_settings(REPOSITORY), settings())
+
+    def test_relaxed_live_protection_fails(self):
+        with patch.dict(os.environ, {"RULE_MUTATION": "relaxed"}):
+            with self.assertRaisesRegex(AssertionError, "dev must require strict status checks"):
+                check_config.main(live=REPOSITORY)
+
+    def test_live_merge_queue_fails(self):
+        with patch.dict(os.environ, {"RULE_MUTATION": "queue"}):
+            with self.assertRaisesRegex(AssertionError, "dev must stay outside the merge queue"):
                 check_config.main(live=REPOSITORY)
 
     def test_ambiguous_or_malformed_rules_fail(self):

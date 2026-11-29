@@ -51,18 +51,17 @@ It writes the version and `CHANGELOG.md`, so do not edit them in a pull request.
 
 ## Merge a pull request
 
-Pull requests to `dev` merge through the merge queue.
-The queue merges a pull request only when each required check passes on its merge group.
-When the queue removes a pull request without a merge, the pull request gets the `merge-queue-removed` label.
+Pull requests to `dev` have no merge queue.
+A pull request merges only when it is up to date with `dev` and each required check passes.
 
-Decision record [0004](docs/decisions/0004-dev-merge-queue.md) states the queue settings and the policy check of the branch protection.
+Decision record [0009](docs/decisions/0009-strict-dev-without-merge-queue.md) states the branch protection and its policy check.
 
 ## Upstream jobs
 
 These checks run only in `OpenRAE/go-archcheck`, because they need its secrets or its maintainer:
 
 - The `SonarCloud` job analyzes the code and waits for the quality gate.
-- The `GitGuardian Security Checks` job scans the commits of each pull request and merge group for secrets.
+- The `GitGuardian Security Checks` job scans the commits of each pull request for secrets.
 - The `maintainer-gate` job requires the maintainer as the author or an approver.
 
 A fork skips these checks and the other upstream jobs.

@@ -2,7 +2,7 @@
   "branches": {
     "dev": {
       "required_status_checks": {
-        "strict": false,
+        "strict": true,
         "contexts": [
           "Analyze (go)",
           "Check",
@@ -12,15 +12,7 @@
           "maintainer-gate"
         ]
       },
-      "merge_queue": {
-        "merge_method": "SQUASH",
-        "max_entries_to_build": 5,
-        "min_entries_to_merge": 1,
-        "max_entries_to_merge": 5,
-        "min_entries_to_merge_wait_minutes": 5,
-        "grouping_strategy": "ALLGREEN",
-        "check_response_timeout_minutes": 60
-      },
+      "merge_queue": null,
       "allowed_merge_methods": ["squash"]
     },
     "main": {

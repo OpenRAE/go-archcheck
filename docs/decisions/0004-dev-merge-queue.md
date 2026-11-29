@@ -2,6 +2,8 @@
 
 Date: 2026-11-22.
 
+Record [0009](0009-strict-dev-without-merge-queue.md) replaces this record.
+
 ## Context
 
 With strict status checks, each merge into `dev` makes the other open pull requests out of date.
