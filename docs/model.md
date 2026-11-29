@@ -25,7 +25,7 @@ For steps to create a model, see the [task guide](check-module.md#set-up-the-mod
 - A package pattern or import pattern matches its base path. A pattern that ends in `/...` also matches each path below the base path.
 - An external pattern stops at a module boundary. Each nested module or `/vN` version needs its own external entry.
 - A path match ends at a path segment boundary. The path `k8s.io/apiserver` is outside `k8s.io/api/...`.
-- A forbidden symbol matches an exact name. The code check reads uses of builtin functions and package-level functions and variables from other packages.
+- A forbidden symbol matches an exact name. The code check reads uses of builtin functions and package-level functions and variables from other packages. It names a function of the `unsafe` package by its qualified name, for example `unsafe.Sizeof`.
 
 ## Model checks
 
