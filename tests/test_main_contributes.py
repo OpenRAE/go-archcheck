@@ -70,6 +70,26 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(status, main_contributes.FAILED)
         self.assertTrue(error.getvalue())
 
+    def test_an_option_or_range_as_a_ref_fails(self):
+        for ref in ("--output=x", "-p", "dev..main", ""):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                main_contributes.contributes(self.repo, ref, "main")
+        with patch.object(sys, "stderr", io.StringIO()):
+            status = main_contributes.main(["--repo", str(self.repo), "dev..main", "main"])
+        self.assertEqual(status, main_contributes.FAILED)
+
+    def test_an_unexpected_object_id_fails(self):
+        real = main_contributes.git
+
+        def fake(repo, *args, check=True):
+            if args[0] == "rev-parse":
+                return subprocess.CompletedProcess(["git"], 0, "not-an-oid\n", "")
+            return real(repo, *args, check=check)
+
+        with patch.object(main_contributes, "git", side_effect=fake), \
+                patch.object(sys, "stderr", io.StringIO()):
+            self.assertEqual(self.decide(), main_contributes.FAILED)
+
     def test_a_merge_tree_failure_fails(self):
         failed = subprocess.CompletedProcess(["git"], 128, "", "fatal")
         real = main_contributes.git
