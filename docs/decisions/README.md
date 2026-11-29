@@ -1,19 +1,20 @@
 # Decision records
 
-Each record states one design decision of the checker, its context, the options that it did not select and its consequences.
-A new decision gets the next number, and a changed decision gets a new record that replaces the earlier one.
-Design records of the model of the checker live in `architecture/designs`.
+Each record explains one decision about the checker. It gives the context, options, and consequences.
+
+Each new decision gets the next number. A change to a decision gets a new record that replaces the earlier one.
+The [architecture design records](../../architecture/designs) explain changes to this repository's model.
 
 | Record | Decision |
 | --- | --- |
-| [0001](0001-one-model-for-structure-and-checks.md) | One model states the architecture and configures the checks. |
-| [0002](0002-schema-validation.md) | The JSON schema validates the structure of each model. |
+| [0001](0001-one-model-for-structure-and-checks.md) | One model states the architecture and configures the checks. See the [initial model](../../architecture/designs/0001-initial-model.md). |
+| [0002](0002-schema-validation.md) | The JSON schema validates the structure of each model. See the [schema and components](../../architecture/designs/0002-schema-and-components.md). |
 | [0003](0003-custom-mechanisms.md) | Four small mechanisms stay custom, because no maintained library fits them. |
 | [0004](0004-dev-merge-queue.md) | Pull requests to `dev` merge through a merge queue. |
-| [0005](0005-design-number-reservations.md) | Annotated tags in GitHub reserve design numbers. |
+| [0005](0005-design-number-reservations.md) | Annotated tags in GitHub reserve design numbers. See the [reservation design](../../architecture/designs/0004-github-reservations.md). |
 | [0006](0006-optional-maintainer-workflows.md) | Forks and contributors need no maintainer services. |
-| [0007](0007-rename-to-go-archcheck.md) | The repository and the module are `go-archcheck`. |
-| [0008](0008-documentation-by-reader-need.md) | Each documentation page has a main reader need. |
+| [0007](0007-rename-to-go-archcheck.md) | The repository and the module are `go-archcheck`. See the [module rename](../../architecture/designs/0005-rename-module.md). |
+| [0008](0008-documentation-by-reader-need.md) | The documentation has a separate page for each reader need. |
 
 ## Module map
 

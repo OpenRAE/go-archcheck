@@ -1,23 +1,24 @@
 // Command archcheck checks a Go module against its architecture model.
 //
-// Run it from the module root:
+// Both forms use the module root as the working directory.
 //
 //	archcheck [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
 //	archcheck reserve -repo owner/name -issue N [-designs dir]
 //
-// It validates the model and its design records, and then checks the Go
-// packages of the module against the model. With -base-model and
-// -base-designs, it also requires a new design record when the structure of
-// the model changed since the base revision. -base-designs names a file that
-// lists the record file names of the base revision, one on each line, as
-// "git ls-tree --name-only" prints them. With -reservations, each record
-// needs a reservation tag for its number and its issue.
+// The command checks the model, design records, and Go packages. The
+// -code=false flag skips the package check. The -base-model and -base-designs
+// flags must appear together. They require a new record file name for a
+// structural change. The base design list has one file name per line, as
+// "git ls-tree --name-only" prints them. With -reservations, the checker
+// reads a local list of tags and checks each record's design number and issue.
 //
-// The reserve command reserves the next free design number for an issue in
-// GitHub, with the token in GH_TOKEN, and prints it.
+// The reserve command uses GH_TOKEN to create a reservation tag in GitHub.
+// The token needs write access to the repository contents.
 //
-// The exit status is 0 with no findings, 1 with findings or an error, and 2
-// for a usage error.
+// The check exits with status 0 when it has no findings. It exits with
+// status 1 when it reports findings or an error. The reserve command exits
+// with status 0 when it prints the reserved number and status 1 on error.
+// Both forms use status 2 for a usage error or a request for help.
 package main
 
 import (

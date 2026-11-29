@@ -39,7 +39,7 @@ type Violation struct {
 
 // Validate validates a model document against the schema. The document is
 // the result of decoding a YAML or JSON model into maps with string keys,
-// slices and scalars. Validate returns the violations in document order, or
+// slices and scalars. Validate returns the violations in JSON pointer order, or
 // an error when the document has a value that JSON cannot hold.
 func Validate(document any) ([]Violation, error) {
 	sch, err := compile(modelSchema)
