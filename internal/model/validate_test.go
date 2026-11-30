@@ -4,12 +4,40 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/OpenRAE/go-rae-archcheck/internal/finding"
+	"github.com/OpenRAE/go-archcheck/internal/finding"
 )
 
 func TestValidateValidModel(t *testing.T) {
 	if got := Validate(mustParse(t, validYAML), "model.yaml"); len(got) != 0 {
 		t.Errorf("Validate() = %v, want no findings", got)
+	}
+}
+
+func TestValidateExceptFirstComponent(t *testing.T) {
+	m := mustParse(t, validYAML)
+	m.Rules[0].ExceptComponents = []string{m.Components[0].ID}
+	if got := Validate(m, "model.yaml"); len(got) != 0 {
+		t.Errorf("Validate() = %v, want no findings", got)
+	}
+}
+
+func TestOverlap(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want bool
+	}{
+		{"example.com/a", "example.com/a", true},
+		{"example.com/a", "example.com/b", false},
+		{"example.com/a/...", "example.com/a/b", true},
+		{"example.com/a/b", "example.com/a/...", true},
+		{"example.com/a/...", "example.com/a", true},
+		{"example.com/a/b/...", "example.com/a", false},
+		{"example.com/a/...", "example.com/ab", false},
+	}
+	for _, tc := range tests {
+		if got := overlap(tc.a, tc.b); got != tc.want {
+			t.Errorf("overlap(%q, %q) = %t, want %t", tc.a, tc.b, got, tc.want)
+		}
 	}
 }
 
@@ -28,6 +56,7 @@ func TestValidateDefects(t *testing.T) {
 		{"layer uses itself", "uses: [core]\n    isolated", "uses: [adapter]\n    isolated", `uses "adapter", which is not another layer`},
 		{"layer cycle", "    uses: []\n    external:\n      - path: example.com/money", "    uses: [adapter]\n    external:\n      - path: example.com/money", "use each other in a cycle"},
 		{"external standard", "path: example.com/money/...", "path: net/http", "outside the standard library"},
+		{"external import path", "path: example.com/money/...", "path: example.com/money./...", "not an import path outside the standard library"},
 		{"component container", "containers: [server]", "containers: [ghost]", `unknown container "ghost"`},
 		{"component package outside", "packages: [example.com/shop/internal/core/cart]", "packages: [example.com/other/cart]", "is not an import path in module"},
 		{"component two layers", "packages: [example.com/shop/internal/core/cart]", "packages: [example.com/shop/internal/core/cart, example.com/shop/internal/adapter/db]", "exactly one layer"},

@@ -1,18 +1,24 @@
 // Command archcheck checks a Go module against its architecture model.
 //
-// Run it from the module root:
+// Both forms use the module root as the working directory.
 //
-//	archcheck [-model path] [-designs dir] [-base-model path] [-base-designs path] [-code=false]
+//	archcheck [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
+//	archcheck reserve -repo owner/name -issue N [-designs dir]
 //
-// It validates the model and its design records, and then checks the Go
-// packages of the module against the model. With -base-model and
-// -base-designs, it also requires a new design record when the structure of
-// the model changed since the base revision. -base-designs names a file that
-// lists the record file names of the base revision, one on each line, as
-// "git ls-tree --name-only" prints them.
+// The command checks the model, design records, and Go packages. The
+// -code=false flag skips the package check. The -base-model and -base-designs
+// flags must appear together. They require a new record file name for a
+// structural change. The base design list has one file name per line, as
+// "git ls-tree --name-only" prints them. With -reservations, the checker
+// reads a local list of tags and checks each record's design number and issue.
 //
-// The exit status is 0 with no findings, 1 with findings or an error, and 2
-// for a usage error.
+// The reserve command uses GH_TOKEN to create a reservation tag in GitHub.
+// The token needs write access to the repository contents.
+//
+// The check exits with status 0 when it has no findings. It exits with
+// status 1 when it reports findings or an error. The reserve command exits
+// with status 0 when it prints the reserved number and status 1 on error.
+// Both forms use status 2 for a usage error or a request for help.
 package main
 
 import (
@@ -29,32 +35,44 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/OpenRAE/go-rae-archcheck/internal/code"
-	"github.com/OpenRAE/go-rae-archcheck/internal/finding"
-	"github.com/OpenRAE/go-rae-archcheck/internal/model"
-	"github.com/OpenRAE/go-rae-archcheck/internal/record"
+	"github.com/OpenRAE/go-archcheck/internal/code"
+	"github.com/OpenRAE/go-archcheck/internal/finding"
+	"github.com/OpenRAE/go-archcheck/internal/model"
+	"github.com/OpenRAE/go-archcheck/internal/record"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	status := run(ctx, os.Args[1:], os.DirFS("."), ".", os.Stdout, os.Stderr)
+	env := environment{getenv: os.Getenv, api: gitHubAPI}
+	status := run(ctx, os.Args[1:], os.DirFS("."), ".", env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(status)
 }
 
 // options are the parsed command-line flags.
 type options struct {
-	model       string
-	designs     string
-	baseModel   string
-	baseDesigns string
-	code        bool
+	model        string
+	designs      string
+	baseModel    string
+	baseDesigns  string
+	reservations string
+	code         bool
+}
+
+// environment is the input of the command from the process, other than the
+// arguments and the files.
+type environment struct {
+	getenv func(string) string
+	api    string // the base URL of the GitHub REST API
 }
 
 // run executes the command on the module in dir, which fsys also reads, and
 // returns its exit status. A failed write to the output streams has no
 // recovery, so the exit status alone reports it.
-func run(ctx context.Context, args []string, fsys fs.FS, dir string, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environment, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "reserve" {
+		return runReserve(ctx, args[1:], fsys, env, stdout, stderr)
+	}
 	opts, ok := parse(args, stderr)
 	if !ok {
 		return 2
@@ -83,12 +101,14 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 	flags.StringVar(&opts.designs, "designs", "architecture/designs", "the directory of the design records")
 	flags.StringVar(&opts.baseModel, "base-model", "", "the path of the model at the base revision")
 	flags.StringVar(&opts.baseDesigns, "base-designs", "", "a file that lists the design record names at the base revision")
+	flags.StringVar(&opts.reservations, "reservations", "", "a file that lists the reservation tags of design numbers")
 	flags.BoolVar(&opts.code, "code", true, "check the Go packages of the module")
 	if err := flags.Parse(args); err != nil {
 		return options{}, false
 	}
 	if flags.NArg() != 0 || (opts.baseModel == "") != (opts.baseDesigns == "") {
-		_, _ = fmt.Fprintln(stderr, "usage: archcheck [-model path] [-designs dir] [-base-model path -base-designs path] [-code=false]")
+		_, _ = fmt.Fprintln(stderr, "usage: archcheck [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]")
+		_, _ = fmt.Fprintln(stderr, "       "+strings.TrimPrefix(reserveUsage, "usage: "))
 		return options{}, false
 	}
 	return opts, true
@@ -105,7 +125,7 @@ func check(ctx context.Context, opts options, fsys fs.FS, dir string) ([]finding
 	if m != nil {
 		findings = append(findings, model.Validate(m, opts.model)...)
 	}
-	recordFindings, err := record.Check(fsys, opts.designs)
+	recordFindings, err := checkRecords(fsys, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -167,6 +187,23 @@ func baseNames(listing []byte) []string {
 		}
 	}
 	return names
+}
+
+// checkRecords returns the findings of the design records. With
+// -reservations, it reads the reservations file by its operating system path
+// and checks the reservation of each record.
+func checkRecords(fsys fs.FS, opts options) ([]finding.Finding, error) {
+	var reservations map[int]int
+	if opts.reservations != "" {
+		data, err := os.ReadFile(opts.reservations)
+		if err != nil {
+			return nil, fmt.Errorf("read the reservations: %w", err)
+		}
+		if reservations, err = record.ParseReservations(data); err != nil {
+			return nil, fmt.Errorf("%s: %w", opts.reservations, err)
+		}
+	}
+	return record.Check(fsys, opts.designs, reservations)
 }
 
 // readModel reads and parses the model. It returns no model, and the

@@ -31,6 +31,8 @@ concurrency:
 jobs:
   backmerge:
     name: Open main -> dev back-merge PR
+    # 1442018845 is the ID of OpenRAE/go-archcheck. A fork has another ID, and a rename keeps it.
+    if: github.repository_id == '1442018845'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,13 +50,22 @@ jobs:
           fi
           git fetch --quiet origin main dev
 
-          # Compare committed TREES, not commit counts: after a normal dev -> main
-          # promotion the histories differ while the content is identical, and there is
-          # nothing to back-merge.
-          if git diff --quiet origin/dev origin/main; then
-            echo "dev and main content already match; nothing to sync."
-            exit 0
-          fi
+          # Continue only when a merge of main into dev changes the dev tree. Commit
+          # counts and a tip-tree diff are not sufficient: a promotion changes the
+          # history but not the content, and a change only on dev changes the tree.
+          status=0
+          python3 scripts/main_contributes.py origin/dev origin/main || status=$?
+          case "${status}" in
+            0) ;;
+            1)
+              echo "main contributes no change to dev; nothing to sync."
+              exit 0
+              ;;
+            *)
+              echo "Could not compare main with dev." >&2
+              exit "${status}"
+              ;;
+          esac
 
           # The disposable branch is mutable only while an open PR proves it is
           # still owned by this workflow. Bind every update to the remote OID read

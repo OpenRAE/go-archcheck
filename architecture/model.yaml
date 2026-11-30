@@ -1,10 +1,10 @@
-# The architecture model of go-rae-archcheck, which the checker also checks.
+# The architecture model of go-archcheck, which the checker also checks.
 version: 1
-module: github.com/OpenRAE/go-rae-archcheck
+module: github.com/OpenRAE/go-archcheck
 
 system:
   id: archcheck
-  name: go-rae-archcheck
+  name: go-archcheck
   description: Checks a Go module against its architecture model and its design records.
 
 people:
@@ -16,6 +16,9 @@ external_systems:
   - id: go-command
     name: Go command
     description: Lists the packages of the checked module for golang.org/x/tools/go/packages.
+  - id: github
+    name: GitHub REST API
+    description: Keeps the reservation tags of design numbers in the repository of the checked module.
 
 relationships:
   - from: developer
@@ -26,6 +29,10 @@ relationships:
     to: go-command
     description: Loads the packages of the checked module with
     technology: go list
+  - from: checker
+    to: github
+    description: Reserves design numbers with
+    technology: HTTPS
 
 containers:
   - id: checker
@@ -36,7 +43,7 @@ containers:
 layers:
   - id: command
     directory: cmd/archcheck
-    description: The archcheck main package, which reads the flags and prints the findings.
+    description: The archcheck main package, which reads the flags, prints the findings and reserves design numbers.
     uses: [code, record, model, finding]
     external: []
   - id: code
@@ -50,7 +57,7 @@ layers:
         reason: Reads the module path from the go.mod file.
   - id: record
     directory: internal/record
-    description: Checks the design records and the record rule for structural changes.
+    description: Checks the design records, their reservations and the record rule for structural changes.
     uses: [model, finding]
     external:
       - path: go.yaml.in/yaml/v3
@@ -84,37 +91,37 @@ layers:
 components:
   - id: command
     containers: [checker]
-    description: Reads the flags, runs the checks and prints the findings.
-    packages: [github.com/OpenRAE/go-rae-archcheck/cmd/archcheck]
+    description: Reads the flags, runs the checks, prints the findings and reserves design numbers.
+    packages: [github.com/OpenRAE/go-archcheck/cmd/archcheck]
     depends_on: [code, record, model, finding]
   - id: code
     containers: [checker]
     description: Loads the packages of a module and checks them against a model.
-    packages: [github.com/OpenRAE/go-rae-archcheck/internal/code]
+    packages: [github.com/OpenRAE/go-archcheck/internal/code]
     depends_on: [model, finding]
     modules: [golang.org/x/tools, golang.org/x/mod]
   - id: record
     containers: [checker]
     description: Checks the design records and the record rule for structural changes.
-    packages: [github.com/OpenRAE/go-rae-archcheck/internal/record]
+    packages: [github.com/OpenRAE/go-archcheck/internal/record]
     depends_on: [model, finding]
     modules: [go.yaml.in/yaml/v3]
   - id: model
     containers: [checker]
     description: Reads a model and checks its semantic rules.
-    packages: [github.com/OpenRAE/go-rae-archcheck/internal/model]
+    packages: [github.com/OpenRAE/go-archcheck/internal/model]
     depends_on: [schema, finding]
     modules: [go.yaml.in/yaml/v3, golang.org/x/mod]
   - id: schema
     containers: [checker]
     description: Validates a model against the JSON schema of the format.
-    packages: [github.com/OpenRAE/go-rae-archcheck/schema]
+    packages: [github.com/OpenRAE/go-archcheck/schema]
     depends_on: []
     modules: [github.com/santhosh-tekuri/jsonschema/v6, golang.org/x/text]
   - id: finding
     containers: [checker]
     description: The finding type that every check returns.
-    packages: [github.com/OpenRAE/go-rae-archcheck/internal/finding]
+    packages: [github.com/OpenRAE/go-archcheck/internal/finding]
     depends_on: []
 
 test_modules:

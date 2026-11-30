@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/OpenRAE/go-rae-archcheck/internal/finding"
-	"github.com/OpenRAE/go-rae-archcheck/internal/model"
+	"github.com/OpenRAE/go-archcheck/internal/finding"
+	"github.com/OpenRAE/go-archcheck/internal/model"
 )
 
 func record(design, issue int, title string) *fstest.MapFile {
@@ -23,7 +23,7 @@ func TestCheckValid(t *testing.T) {
 		"d/README.txt":      &fstest.MapFile{Data: []byte("not a record")},
 		"d/sub/0003-old.md": record(3, 5, "Nested"),
 	}
-	got, err := Check(fsys, "d")
+	got, err := Check(fsys, "d", nil)
 	if err != nil {
 		t.Fatalf("Check() error = %v", err)
 	}
@@ -39,11 +39,12 @@ func TestCheckDefects(t *testing.T) {
 		"d/0003-nofront.md":  &fstest.MapFile{Data: []byte("# No front matter\n")},
 		"d/0004-mismatch.md": record(5, 3, "Mismatch"),
 		"d/0006-noissue.md":  record(6, 0, "No issue"),
+		"d/0009-notitle.md":  record(9, 3, `"  "`),
 		"d/0001-again.md":    record(1, 3, "Again"),
 		"d/0007-unclosed.md": &fstest.MapFile{Data: []byte("---\ndesign: 7\n")},
 		"d/0008-unknown.md":  &fstest.MapFile{Data: []byte("---\ndesign: 8\nissue: 1\ntitle: T\nextra: x\n---\n")},
 	}
-	got, err := Check(fsys, "d")
+	got, err := Check(fsys, "d", nil)
 	if err != nil {
 		t.Fatalf("Check() error = %v", err)
 	}
@@ -52,6 +53,7 @@ func TestCheckDefects(t *testing.T) {
 		"d/0003-nofront.md":  "no valid front matter",
 		"d/0004-mismatch.md": "states design 5, but the file name states 4",
 		"d/0006-noissue.md":  "needs an issue number and a title",
+		"d/0009-notitle.md":  "needs an issue number and a title",
 		"d/0001-start.md":    "design number 1 is also used by 0001-again.md",
 		"d/0007-unclosed.md": "no valid front matter",
 		"d/0008-unknown.md":  "no valid front matter",
