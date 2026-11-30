@@ -44,6 +44,7 @@ To check only the changed documents, give their paths: `make prose PROSE_PATHS="
 ## Open a pull request
 
 Fill in each section of the pull request template.
+A promotion from `dev` to `main`, a release pull request, and the sync pull request from `main` do not need the template.
 CI must pass before a merge.
 
 Release Please makes each release from the Conventional Commit history on `main`.
