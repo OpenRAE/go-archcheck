@@ -59,7 +59,7 @@ Decision record [0009](docs/decisions/0009-strict-dev-without-merge-queue.md) st
 Pull requests to `dev` merge with a squash merge.
 A sync pull request from `main` is the exception.
 
-An administrator merges a sync pull request with `gh pr merge <number> --merge --admin`.
+Merge a sync pull request with "Create a merge commit".
 Decision record [0010](docs/decisions/0010-sync-pull-requests-merge-commit.md) states this rule.
 
 ## Upstream jobs

@@ -59,11 +59,6 @@ class PolicyTest(unittest.TestCase):
             ("unknown merge method", lambda value: value["dev"].update(allowed_merge_methods=["fast-forward"])),
             ("duplicate merge method", lambda value: value["dev"].update(allowed_merge_methods=["squash", "squash"])),
             ("undeclared merge methods", lambda value: value["main"].pop("allowed_merge_methods")),
-            ("undeclared bypass", lambda value: value["dev"].pop("merge_method_bypass")),
-            ("no dev bypass", lambda value: value["dev"].update(merge_method_bypass=[])),
-            ("main bypass", lambda value: value["main"].update(merge_method_bypass=[check_config.ADMIN_BYPASS])),
-            ("push bypass", lambda value: value["dev"]["merge_method_bypass"][0].update(bypass_mode="always")),
-            ("other actor", lambda value: value["dev"]["merge_method_bypass"][0].update(actor_id=4)),
         ]
         for name, mutate in mutations:
             with self.subTest(mutation=name):
@@ -90,7 +85,7 @@ class PolicyTest(unittest.TestCase):
         read.assert_called_once_with(REPOSITORY)
         self.assertIn("Live GitHub protection matches the baseline", output.getvalue())
         for change in (
-            lambda value: value["dev"].update(allowed_merge_methods=["merge", "squash"]),
+            lambda value: value["dev"].update(allowed_merge_methods=["squash"]),
             lambda value: value["main"].update(allowed_merge_methods=["merge"]),
         ):
             drift = settings()
@@ -182,21 +177,12 @@ import sys
 assert sys.argv[sys.argv.index("--hostname") + 1] == "github.com"
 assert sys.argv[sys.argv.index("--method") + 1] == "GET"
 path = next(value for value in sys.argv if value.startswith("repos/"))
-snapshot = json.loads(os.environ["TEST_SNAPSHOT"])["branches"]
-if "/rulesets/" in path:
-    # Rulesets 11 and 12 apply to dev, and 21 and 22 apply to main. Only ruleset 11 has the extra actor.
-    ruleset = int(path.rsplit("/", 1)[1])
-    actors = list(snapshot["dev" if ruleset < 20 else "main"]["merge_method_bypass"])
-    if ruleset == 11:
-        actors.append({"actor_type": "Integration", "actor_id": 1, "bypass_mode": "always"})
-    print(json.dumps({"bypass_actors": actors}))
-    sys.exit(0)
 branch = "dev" if "/dev" in path else "main"
 rules = "/rules/" in path
 target = branch + ("_rules" if rules else "_protection")
 if target == os.environ.get("FAIL_API"):
     sys.exit(1)
-value = snapshot[branch]
+value = json.loads(os.environ["TEST_SNAPSHOT"])["branches"][branch]
 mutation = os.environ.get("RULE_MUTATION")
 if not rules:
     checks = dict(value["required_status_checks"])
@@ -216,11 +202,8 @@ else:
         for _ in range({"queue": 1, "duplicate": 2}.get(mutation, 0)):
             data.append({"type": "merge_queue", "parameters": queue})
     if value["allowed_merge_methods"] is not None:
-        first = 11 if branch == "dev" else 21
-        data.append({"type": "pull_request", "ruleset_id": first,
-                     "parameters": {"allowed_merge_methods": ["merge", "rebase", "squash"]}})
-        data.append({"type": "pull_request", "ruleset_id": first + 1,
-                     "parameters": {"allowed_merge_methods": value["allowed_merge_methods"]}})
+        data.append({"type": "pull_request", "parameters": {"allowed_merge_methods": ["merge", "rebase", "squash"]}})
+        data.append({"type": "pull_request", "parameters": {"allowed_merge_methods": value["allowed_merge_methods"]}})
     print(json.dumps([data[:1], data[1:]]))
 ''')
         stub.chmod(0o700)
@@ -267,12 +250,6 @@ else:
         with patch.object(check_config, "github_json") as read:
             with self.assertRaisesRegex(AssertionError, "Invalid repository"):
                 check_config.read_branch_settings("/another/host")
-        read.assert_not_called()
-
-    def test_non_integer_ruleset_id_fails_before_api_access(self):
-        with patch.object(check_config, "github_json") as read:
-            with self.assertRaisesRegex(AssertionError, "Ruleset IDs must be integers"):
-                check_config.merge_method_bypass(REPOSITORY, [{"type": "pull_request", "ruleset_id": "1/../2"}])
         read.assert_not_called()
 
     def test_invalid_json_and_timeouts_are_failures(self):

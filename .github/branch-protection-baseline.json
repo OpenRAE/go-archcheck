@@ -13,10 +13,7 @@
         ]
       },
       "merge_queue": null,
-      "allowed_merge_methods": ["squash"],
-      "merge_method_bypass": [
-        {"actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "pull_request"}
-      ]
+      "allowed_merge_methods": ["merge", "squash"]
     },
     "main": {
       "required_status_checks": {
@@ -31,8 +28,7 @@
         ]
       },
       "merge_queue": null,
-      "allowed_merge_methods": ["merge", "rebase"],
-      "merge_method_bypass": []
+      "allowed_merge_methods": ["merge", "rebase"]
     }
   }
 }
