@@ -6,6 +6,7 @@ Date: 2026-11-30.
 
 The Sync main -> dev workflow opens a pull request from `main` to `dev` after each push to `main`.
 The `dev` branch allows only squash merges.
+
 A squash merge puts the content of `main` on `dev`, but not the commits of `main`.
 Pull request #31 used a squash merge, so the history of `dev` did not contain the 1.0.0 release commit.
 
