@@ -13,8 +13,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
@@ -78,18 +80,13 @@ type Symbol struct {
 }
 
 // Load loads every package of the Go module in dir, with its test files. A
-// module with no package gives a graph with no packages.
+// module with no package gives a graph with no packages. It first loads the
+// packages for the environment of the process. When build constraints
+// exclude a Go file, it loads the packages of the unread files again for each
+// port that includes one of them. The go command selects the files for a port
+// with the effective build settings of the port.
 func Load(dir string) (Graph, error) {
 	modPath, err := modulePath(dir)
-	if err != nil {
-		return Graph{}, err
-	}
-	deps, err := load(dir, packages.NeedName|packages.NeedImports|packages.NeedDeps|packages.NeedModule)
-	if err != nil {
-		return Graph{}, err
-	}
-	roots, err := load(dir, packages.NeedName|packages.NeedFiles|packages.NeedSyntax|packages.NeedTypes|
-		packages.NeedTypesInfo|packages.NeedModule|packages.NeedForTest)
 	if err != nil {
 		return Graph{}, err
 	}
@@ -97,7 +94,132 @@ func Load(dir string) (Graph, error) {
 	if err != nil {
 		return Graph{}, fmt.Errorf("resolve %s: %w", dir, err)
 	}
-	return buildGraph(modPath, root, roots, modulePaths(deps)), nil
+	b := graphBuilder{root: root, byPath: make(map[string]*Package), read: make(map[string]bool)}
+	if err = b.add(nil, []string{"./..."}); err != nil {
+		return Graph{}, err
+	}
+	fsys := os.DirFS(root)
+	missed := unread(fsys, ".", b.read)
+	ps := ports()
+	included, err := includedFiles(root, ps, missed)
+	if err != nil {
+		return Graph{}, err
+	}
+	tried := make(map[string]bool)
+	for i, p := range ps {
+		matched := slices.DeleteFunc(slices.Clone(included[i]), func(name string) bool {
+			return tried[name] || !slices.Contains(missed, name)
+		})
+		if len(matched) == 0 {
+			continue
+		}
+		if err := b.add(p.env(), dirPatterns(matched)); err != nil {
+			return Graph{}, fmt.Errorf("for %s/%s: %w", p.goos, p.goarch, err)
+		}
+		for _, name := range matched {
+			tried[name] = true
+		}
+		missed = unread(fsys, ".", b.read)
+	}
+	return b.graph(modPath, missed), nil
+}
+
+// A port is a target operating system and architecture of the go command.
+type port struct {
+	goos, goarch string
+}
+
+// ports returns the ports of "go tool dist list" in Go 1.27: the first-class
+// ports first, and then the other ports. A Go file that only an unlisted port
+// builds stays unread.
+func ports() []port {
+	const list = "linux/amd64 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64 linux/386 linux/arm windows/386 " +
+		"aix/ppc64 android/386 android/amd64 android/arm android/arm64 dragonfly/amd64 freebsd/386 freebsd/amd64 " +
+		"freebsd/arm freebsd/arm64 illumos/amd64 ios/amd64 ios/arm64 js/wasm linux/loong64 linux/mips linux/mips64 " +
+		"linux/mips64le linux/mipsle linux/ppc64 linux/ppc64le linux/riscv64 linux/s390x netbsd/386 netbsd/amd64 " +
+		"netbsd/arm netbsd/arm64 openbsd/386 openbsd/amd64 openbsd/arm openbsd/arm64 openbsd/ppc64 openbsd/riscv64 " +
+		"plan9/386 plan9/amd64 plan9/arm solaris/amd64 wasip1/wasm windows/arm64"
+	var result []port
+	for pair := range strings.FieldsSeq(list) {
+		goos, goarch, _ := strings.Cut(pair, "/")
+		result = append(result, port{goos: goos, goarch: goarch})
+	}
+	return result
+}
+
+// includedFiles returns, for each port, the Go files of names that the go
+// command includes for the port. The names are relative to the root, with
+// forward slashes. It asks the go command for the ports concurrently, with a
+// maximum of GOMAXPROCS queries at a time. For an error, it returns the error
+// of the first port in ps that fails.
+func includedFiles(root string, ps []port, names []string) ([][]string, error) {
+	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !strings.HasSuffix(name, ".go") })
+	result := make([][]string, len(ps))
+	if len(names) == 0 {
+		return result, nil
+	}
+	errs := make([]error, len(ps))
+	limit := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var wg sync.WaitGroup
+	for i, p := range ps {
+		wg.Go(func() {
+			limit <- struct{}{}
+			defer func() { <-limit }()
+			result[i], errs[i] = p.includes(root, names)
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			return nil, fmt.Errorf("for %s/%s: %w", ps[i].goos, ps[i].goarch, err)
+		}
+	}
+	return result, nil
+}
+
+// includes returns the Go files of names that the go command includes for the
+// port. The names are relative to the root, with forward slashes. The go
+// command lists the files with the environment of the load of the port. Thus
+// the selection uses the same build settings as that load, such as the tags
+// of GOFLAGS and the architecture feature tags of the port. The cgo build tag
+// is off, so a file that imports "C" is not included.
+func (p port) includes(root string, names []string) ([]string, error) {
+	patterns := dirPatterns(names)
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedFiles, Dir: root, Env: p.env(), Tests: true}, patterns...)
+	if err != nil {
+		return nil, fmt.Errorf("list the files of %s: %w", strings.Join(patterns, " "), err)
+	}
+	listed := make(map[string]bool)
+	for _, pkg := range pkgs {
+		for _, file := range pkg.GoFiles {
+			if name, ok := strings.CutPrefix(file, root+string(filepath.Separator)); ok {
+				listed[filepath.ToSlash(name)] = true
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !listed[name] }), nil
+}
+
+// dirPatterns returns the package patterns of the directories of the names,
+// in the order of the names, with no repeated pattern. The names are relative
+// to the module root, with forward slashes.
+func dirPatterns(names []string) []string {
+	var patterns []string
+	for _, name := range names {
+		pattern := "."
+		if dir := path.Dir(name); dir != "." {
+			pattern = "./" + dir
+		}
+		if !slices.Contains(patterns, pattern) {
+			patterns = append(patterns, pattern)
+		}
+	}
+	return patterns
+}
+
+// env returns the environment of the go command for a load of the port.
+func (p port) env() []string {
+	return append(os.Environ(), "GOOS="+p.goos, "GOARCH="+p.goarch, "CGO_ENABLED=0")
 }
 
 // modulePath reads the module path from the go.mod file in dir. It reads the
@@ -108,10 +230,7 @@ func modulePath(dir string) (string, error) {
 		return "", fmt.Errorf("open the module directory: %w", err)
 	}
 	content, err := root.ReadFile("go.mod")
-	if closeErr := root.Close(); err == nil && closeErr != nil {
-		err = closeErr
-	}
-	if err != nil {
+	if err = errors.Join(err, root.Close()); err != nil {
 		return "", fmt.Errorf("read the go.mod file: %w", err)
 	}
 	mod := modfile.ModulePath(content)
@@ -121,10 +240,11 @@ func modulePath(dir string) (string, error) {
 	return mod, nil
 }
 
-// load loads the packages of the module in dir that match the pattern ./...,
-// with their test variants. It fails when a package has an error.
-func load(dir string, mode packages.LoadMode) ([]*packages.Package, error) {
-	roots, err := packages.Load(&packages.Config{Mode: mode, Dir: dir, Tests: true}, "./...")
+// load loads the packages of the module in dir that match the patterns, with
+// their test variants. A nil env is the environment of the process. It fails
+// when a package has an error.
+func load(dir string, env []string, patterns []string, mode packages.LoadMode) ([]*packages.Package, error) {
+	roots, err := packages.Load(&packages.Config{Mode: mode, Dir: dir, Env: env, Tests: true}, patterns...)
 	if err == nil {
 		err = packageErrors(roots)
 	}
@@ -167,37 +287,64 @@ func modulePaths(roots []*packages.Package) map[string]string {
 	return modules
 }
 
-// buildGraph merges the package variants that go/packages returns for tests
-// into one Package for each import path. A test variant belongs to the
-// package that it tests. A file outside the module root, such as the
-// generated main file of a test binary, is not part of the graph.
-func buildGraph(modPath, root string, roots []*packages.Package, modules map[string]string) Graph {
-	byPath := make(map[string]*Package)
-	read := make(map[string]bool)
+// A graphBuilder merges the packages of one or more loads of a module into one
+// Package for each import path. The first load that reads a file gives it.
+type graphBuilder struct {
+	byPath map[string]*Package
+	read   map[string]bool
+	root   string
+}
+
+// add loads the packages of the module that match the patterns with the
+// environment env, and adds the files that no earlier load read. A nil env is
+// the environment of the process.
+func (b *graphBuilder) add(env, patterns []string) error {
+	deps, err := load(b.root, env, patterns, packages.NeedName|packages.NeedImports|packages.NeedDeps|packages.NeedModule)
+	if err != nil {
+		return err
+	}
+	roots, err := load(b.root, env, patterns, packages.NeedName|packages.NeedFiles|packages.NeedSyntax|packages.NeedTypes|
+		packages.NeedTypesInfo|packages.NeedModule|packages.NeedForTest)
+	if err != nil {
+		return err
+	}
+	b.addRoots(roots, modulePaths(deps))
+	return nil
+}
+
+// addRoots merges the package variants that go/packages returns for tests.
+// A test variant belongs to the package that it tests. A file outside the
+// module root, such as the generated main file of a test binary, is not part
+// of the graph.
+func (b *graphBuilder) addRoots(roots []*packages.Package, modules map[string]string) {
 	for _, p := range roots {
 		owner := cmp.Or(p.ForTest, p.PkgPath)
 		for _, syntax := range p.Syntax {
 			abs := p.Fset.File(syntax.FileStart).Name()
-			name, ok := strings.CutPrefix(abs, root+string(filepath.Separator))
+			name, ok := strings.CutPrefix(abs, b.root+string(filepath.Separator))
 			if !ok {
 				continue
 			}
 			name = filepath.ToSlash(name)
-			if read[name] {
+			if b.read[name] {
 				continue
 			}
-			read[name] = true
-			gp := byPath[owner]
+			b.read[name] = true
+			gp := b.byPath[owner]
 			if gp == nil {
 				gp = &Package{Path: owner}
-				byPath[owner] = gp
+				b.byPath[owner] = gp
 			}
 			gp.Files = append(gp.Files, fileOf(p, syntax, name, modules))
 		}
 	}
-	g := Graph{Module: modPath, Unread: unread(os.DirFS(root), ".", read)}
-	for _, owner := range slices.Sorted(maps.Keys(byPath)) {
-		gp := byPath[owner]
+}
+
+// graph returns the graph of the added packages, with the unread paths.
+func (b *graphBuilder) graph(modPath string, unread []string) Graph {
+	g := Graph{Module: modPath, Unread: unread}
+	for _, owner := range slices.Sorted(maps.Keys(b.byPath)) {
+		gp := b.byPath[owner]
 		slices.SortFunc(gp.Files, func(x, y File) int { return cmp.Compare(x.Name, y.Name) })
 		g.Packages = append(g.Packages, *gp)
 	}
@@ -259,14 +406,18 @@ func fileOf(p *packages.Package, syntax *ast.File, name string, modules map[stri
 	return f
 }
 
-// symbolName returns the name of a builtin function, or the "importpath.Name"
-// of a package-level function or variable of another package. It returns the
-// empty string for every other object. A method of a predeclared type, such
-// as error.Error, has no package. For a nil package, Scope returns the
-// universe scope, which does not hold the method.
+// symbolName returns the name of a builtin function of the universe scope, or
+// the "importpath.Name" of a builtin function of the unsafe package or of a
+// package-level function or variable of another package. It returns the empty
+// string for every other object. A method of a predeclared type, such as
+// error.Error, has no package. For a nil package, Scope returns the universe
+// scope, which does not hold the method.
 func symbolName(obj types.Object, self *types.Package) string {
 	switch o := obj.(type) {
 	case *types.Builtin:
+		if pkg := o.Pkg(); pkg != nil {
+			return pkg.Path() + "." + o.Name()
+		}
 		return o.Name()
 	case *types.Func, *types.Var:
 		if pkg := o.Pkg(); pkg != self && pkg.Scope().Lookup(o.Name()) == o {

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/OpenRAE/go-rae-archcheck/internal/finding"
-	"github.com/OpenRAE/go-rae-archcheck/internal/model"
+	"github.com/OpenRAE/go-archcheck/internal/finding"
+	"github.com/OpenRAE/go-archcheck/internal/model"
 )
 
 // testModel is a model with three layers, two components, test support and
@@ -149,6 +149,15 @@ func TestCheckWithoutComponents(t *testing.T) {
 			imp(shop+"/internal/core/pay", shop, 4),
 		}}}},
 	}}
+	if got := Check(m, "model.yaml", g); len(got) != 0 {
+		t.Errorf("Check() = %v, want no findings", got)
+	}
+}
+
+func TestCheckPackageWithoutFilesOutsideLayers(t *testing.T) {
+	m := testModel()
+	m.Components = nil
+	g := Graph{Module: shop, Packages: []Package{{Path: shop + "/tools"}}}
 	if got := Check(m, "model.yaml", g); len(got) != 0 {
 		t.Errorf("Check() = %v, want no findings", got)
 	}

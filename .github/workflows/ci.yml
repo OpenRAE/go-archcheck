@@ -6,8 +6,6 @@ on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
     branches: [main, dev]
-  merge_group:
-    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +21,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install pinned tools
-        uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           version: 2026.10.0
           install: false
@@ -35,8 +33,9 @@ jobs:
         run: mise exec -- uv run --locked --no-build python scripts/check_pr_body.py
       - name: Run all checks
         env:
-          # A merge group has no pull request, so it gives its base commit.
-          BASE_REV: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          # A push, a manual run or a promotion from dev to main already passed its pull request
+          # checks into dev, so it compares with itself. Other pull requests compare with their base.
+          BASE_REV: ${{ (github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && github.sha || github.event.pull_request.base.sha || github.sha }}
         run: make ci-check
       - name: Keep the coverage profile for SonarCloud
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -54,7 +53,8 @@ jobs:
   sonar:
     name: SonarCloud
     needs: check
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # 1442018845 is the ID of OpenRAE/go-archcheck. A fork has another ID, and a rename keeps it.
+    if: github.repository_id == '1442018845' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,7 +66,7 @@ jobs:
           name: coverage
           path: .cache
       - name: Analyze and wait for the quality gate
-        uses: SonarSource/sonarqube-scan-action@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304 # v8.4.0
+        uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:

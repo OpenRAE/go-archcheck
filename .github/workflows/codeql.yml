@@ -5,10 +5,6 @@ on:
     branches: [main, dev]
   pull_request:
     branches: [main, dev]
-  # Code scanning default setup does not run on merge groups. The dev merge
-  # queue requires this workflow to report the CodeQL contexts.
-  merge_group:
-    types: [checks_requested]
   schedule:
     - cron: '23 4 * * 1'
 
@@ -27,14 +23,14 @@ jobs:
         with:
           persist-credentials: false
       # CodeQL supports no build-less mode for Go, so it builds the code.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
-      - uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           languages: go
           build-mode: autobuild
-      - uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           category: /language:go
