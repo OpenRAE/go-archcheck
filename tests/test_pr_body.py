@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.check_pr_body import check_pr_body, main
+from scripts.check_pr_body import check_pr_body, is_branch_sync, main
 
 
 VALID_BODY = """## Summary
@@ -24,6 +24,15 @@ No ADR required.
 ## Test Plan
 make check passed.
 """
+REPOSITORY = {"full_name": "OpenRAE/go-archcheck"}
+
+
+def pull_request(base, head, head_repository=REPOSITORY, body=""):
+    """Return the pull request part of a GitHub event."""
+    return {
+        "body": body, "user": {"login": "contributor"},
+        "base": {"ref": base, "repo": REPOSITORY}, "head": {"ref": head, "repo": head_repository},
+    }
 
 
 class PullRequestBodyTest(unittest.TestCase):
@@ -49,17 +58,44 @@ class PullRequestBodyTest(unittest.TestCase):
     def test_dependabot_body_uses_dependency_workflow(self):
         self.assertEqual(check_pr_body("", "dependabot[bot]"), [])
 
+    def test_branch_syncs_in_this_repository_skip_the_body(self):
+        for base, head in (
+            ("main", "dev"),
+            ("main", "release-please--branches--main--components--go-archcheck"),
+            ("dev", "sync/main-to-dev"),
+        ):
+            with self.subTest(base=base, head=head):
+                self.assertTrue(is_branch_sync(pull_request(base, head)))
+
+    def test_other_pull_requests_need_the_body(self):
+        for base, head, repository in (
+            ("dev", "feature", REPOSITORY),
+            ("main", "feature", REPOSITORY),
+            ("dev", "main", REPOSITORY),
+            ("main", "dev", {"full_name": "fork/go-archcheck"}),
+            ("dev", "sync/main-to-dev", None),
+        ):
+            with self.subTest(base=base, head=head, repository=repository):
+                self.assertFalse(is_branch_sync(pull_request(base, head, repository)))
+
+    def test_event_cli_skips_a_branch_sync(self):
+        with tempfile.TemporaryDirectory() as directory:
+            event = Path(directory) / "event.json"
+            event.write_text(json.dumps({"pull_request": pull_request("main", "dev")}))
+            with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event)}):
+                main()
+
     def test_event_cli_checks_the_pr_body(self):
         with tempfile.TemporaryDirectory() as directory:
             event = Path(directory) / "event.json"
-            event.write_text(json.dumps({"pull_request": {"body": VALID_BODY, "user": {"login": "contributor"}}}))
+            event.write_text(json.dumps({"pull_request": pull_request("dev", "feature", body=VALID_BODY)}))
             with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event)}):
                 main()
 
     def test_event_cli_rejects_missing_sections(self):
         with tempfile.TemporaryDirectory() as directory:
             event = Path(directory) / "event.json"
-            event.write_text(json.dumps({"pull_request": {"body": "", "user": {"login": "contributor"}}}))
+            event.write_text(json.dumps({"pull_request": pull_request("main", "dev", {"full_name": "fork/go-archcheck"})}))
             with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event)}):
                 with patch.object(sys, "stderr", io.StringIO()):
                     with self.assertRaises(SystemExit) as result:
