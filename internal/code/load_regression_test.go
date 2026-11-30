@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/OpenRAE/go-archcheck/internal/finding"
+	"github.com/OpenRAE/go-archcheck/internal/model"
 )
 
 // TestRegressionLoadReadsFilesOfOtherPorts checks that Load reads the Go files
@@ -47,6 +50,55 @@ func TestRegressionLoadReadsFilesOfOtherPorts(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"p/ignored.go"}, g.Unread); diff != "" {
 		t.Errorf("Unread mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestRegressionLoadUsesEffectiveBuildTagsForOtherPorts checks that Load
+// reads a file of another port that the tags of GOFLAGS or an architecture
+// feature tag include, so that a rule applies to it. A file that the tags
+// exclude stays unread.
+func TestRegressionLoadUsesEffectiveBuildTagsForOtherPorts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loads packages with the go command")
+	}
+	t.Setenv("GOFLAGS", "-tags=feature")
+	t.Setenv("GOAMD64", "v1")
+	dir := t.TempDir()
+	getenv := "\n\nimport \"os\"\n\nvar _ = os.Getenv(\"A\")\n"
+	writeFiles(t, dir, map[string]string{
+		"go.mod":                         "module example.com/shop\n\ngo 1.27.0\n",
+		"internal/core/cart/cart.go":     "package cart\n",
+		"internal/core/cart/feature.go":  "//go:build windows && feature\n\npackage cart" + getenv,
+		"internal/core/cart/v1.go":       "//go:build windows && amd64.v1\n\npackage cart" + getenv,
+		"internal/core/pay/pay.go":       "package pay\n",
+		"internal/core/pay/nofeature.go": "//go:build windows && !feature\n\npackage pay" + getenv,
+		"internal/core/pay/v4.go":        "//go:build windows && amd64.v4\n\npackage pay" + getenv,
+	})
+	g, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	want := map[string][]string{
+		"no-env":           {"internal/core/cart/feature.go:7", "internal/core/cart/v1.go:7"},
+		finding.UnreadPath: {"internal/core/pay/nofeature.go", "internal/core/pay/v4.go"},
+	}
+	got := make(map[string][]string)
+	m := &model.Model{
+		Version: 1,
+		Module:  "example.com/shop",
+		Layers:  []model.Layer{{ID: "core", Directory: "internal/core"}},
+		Rules: []model.Rule{{
+			ID: "no-env", Description: "No environment.", Fix: "Pass values.",
+			Scope: model.Scope{Layers: []string{"core"}}, ForbidSymbols: []string{"os.Getenv"},
+		}},
+	}
+	for _, f := range Check(m, "model.yaml", g) {
+		if _, ok := want[f.Rule]; ok {
+			got[f.Rule] = append(got[f.Rule], f.Location)
+		}
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("findings mismatch (-want +got):\n%s", diff)
 	}
 }
 

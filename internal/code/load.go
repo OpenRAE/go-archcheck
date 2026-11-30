@@ -7,15 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
-	"go/build"
 	"go/types"
 	"io/fs"
 	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
@@ -82,7 +83,8 @@ type Symbol struct {
 // module with no package gives a graph with no packages. It first loads the
 // packages for the environment of the process. When build constraints
 // exclude a Go file, it loads the packages of the unread files again for each
-// port that includes one of them.
+// port that includes one of them. The go command selects the files for a port
+// with the effective build settings of the port.
 func Load(dir string) (Graph, error) {
 	modPath, err := modulePath(dir)
 	if err != nil {
@@ -93,19 +95,25 @@ func Load(dir string) (Graph, error) {
 		return Graph{}, fmt.Errorf("resolve %s: %w", dir, err)
 	}
 	b := graphBuilder{root: root, byPath: make(map[string]*Package), read: make(map[string]bool)}
-	if err := b.add(nil, []string{"./..."}); err != nil {
+	if err = b.add(nil, []string{"./..."}); err != nil {
 		return Graph{}, err
 	}
 	fsys := os.DirFS(root)
 	missed := unread(fsys, ".", b.read)
+	ps := ports()
+	included, err := includedFiles(root, ps, missed)
+	if err != nil {
+		return Graph{}, err
+	}
 	tried := make(map[string]bool)
-	for _, p := range ports() {
-		pending := slices.DeleteFunc(slices.Clone(missed), func(name string) bool { return tried[name] })
-		patterns, matched := p.match(root, pending)
-		if len(patterns) == 0 {
+	for i, p := range ps {
+		matched := slices.DeleteFunc(slices.Clone(included[i]), func(name string) bool {
+			return tried[name] || !slices.Contains(missed, name)
+		})
+		if len(matched) == 0 {
 			continue
 		}
-		if err := b.add(p.env(), patterns); err != nil {
+		if err := b.add(p.env(), dirPatterns(matched)); err != nil {
 			return Graph{}, fmt.Errorf("for %s/%s: %w", p.goos, p.goarch, err)
 		}
 		for _, name := range matched {
@@ -139,30 +147,74 @@ func ports() []port {
 	return result
 }
 
-// match returns the files that the port includes, by their build constraints
-// and file names, and the package patterns of their directories. The names
-// are relative to the root, with forward slashes. The cgo build tag is off,
-// as for a load of another port, but match does not read the imports. Thus it
-// can match a file that imports "C", which the load of the port then does
-// not read.
-func (p port) match(root string, names []string) (patterns, matched []string) {
-	ctxt := build.Default
-	ctxt.GOOS, ctxt.GOARCH, ctxt.CgoEnabled, ctxt.ToolTags = p.goos, p.goarch, false, nil
-	for _, name := range names {
-		dir, file := path.Split(name)
-		if ok, err := ctxt.MatchFile(filepath.Join(root, filepath.FromSlash(dir)), file); err != nil || !ok {
-			continue
+// includedFiles returns, for each port, the Go files of names that the go
+// command includes for the port. The names are relative to the root, with
+// forward slashes. It asks the go command for the ports concurrently, with a
+// maximum of GOMAXPROCS queries at a time. For an error, it returns the error
+// of the first port in ps that fails.
+func includedFiles(root string, ps []port, names []string) ([][]string, error) {
+	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !strings.HasSuffix(name, ".go") })
+	result := make([][]string, len(ps))
+	if len(names) == 0 {
+		return result, nil
+	}
+	errs := make([]error, len(ps))
+	limit := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var wg sync.WaitGroup
+	for i, p := range ps {
+		wg.Go(func() {
+			limit <- struct{}{}
+			defer func() { <-limit }()
+			result[i], errs[i] = p.includes(root, names)
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			return nil, fmt.Errorf("for %s/%s: %w", ps[i].goos, ps[i].goarch, err)
 		}
-		matched = append(matched, name)
+	}
+	return result, nil
+}
+
+// includes returns the Go files of names that the go command includes for the
+// port. The names are relative to the root, with forward slashes. The go
+// command lists the files with the environment of the load of the port. Thus
+// the selection uses the same build settings as that load, such as the tags
+// of GOFLAGS and the architecture feature tags of the port. The cgo build tag
+// is off, so a file that imports "C" is not included.
+func (p port) includes(root string, names []string) ([]string, error) {
+	patterns := dirPatterns(names)
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedFiles, Dir: root, Env: p.env(), Tests: true}, patterns...)
+	if err != nil {
+		return nil, fmt.Errorf("list the files of %s: %w", strings.Join(patterns, " "), err)
+	}
+	listed := make(map[string]bool)
+	for _, pkg := range pkgs {
+		for _, file := range pkg.GoFiles {
+			if name, ok := strings.CutPrefix(file, root+string(filepath.Separator)); ok {
+				listed[filepath.ToSlash(name)] = true
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !listed[name] }), nil
+}
+
+// dirPatterns returns the package patterns of the directories of the names,
+// in the order of the names, with no repeated pattern. The names are relative
+// to the module root, with forward slashes.
+func dirPatterns(names []string) []string {
+	var patterns []string
+	for _, name := range names {
 		pattern := "."
-		if dir != "" {
-			pattern = "./" + strings.TrimSuffix(dir, "/")
+		if dir := path.Dir(name); dir != "." {
+			pattern = "./" + dir
 		}
 		if !slices.Contains(patterns, pattern) {
 			patterns = append(patterns, pattern)
 		}
 	}
-	return patterns, matched
+	return patterns
 }
 
 // env returns the environment of the go command for a load of the port.
