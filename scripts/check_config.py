@@ -46,6 +46,10 @@ UPSTREAM_JOBS = {
 }
 BASELINE = Path(".github/branch-protection-baseline.json")
 MERGE_METHODS = {"merge", "squash", "rebase"}
+# Repository administrators can bypass the merge methods of dev in a pull request only, so a
+# sync pull request from main can merge with a merge commit (decision 0010).
+ADMIN_BYPASS = {"actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "pull_request"}
+MERGE_METHOD_BYPASS = {"dev": [ADMIN_BYPASS], "main": []}
 
 
 class UniqueKeysLoader(yaml.SafeLoader):
@@ -118,10 +122,13 @@ def check_branch_settings(root: Path, settings: dict) -> None:
     assert set(settings) == {"branches"}, "Protection settings must declare branches only"
     assert set(settings["branches"]) == {"dev", "main"}, "Protection must cover dev and main"
     for branch, protection in settings["branches"].items():
-        assert set(protection) == {"required_status_checks", "merge_queue", "allowed_merge_methods"}, (
-            f"{branch} must declare status checks, its merge queue and its allowed merge methods"
-        )
+        assert set(protection) == {
+            "required_status_checks", "merge_queue", "allowed_merge_methods", "merge_method_bypass"
+        }, f"{branch} must declare status checks, its merge queue, its merge methods and their bypass"
         check_merge_methods(branch, protection["allowed_merge_methods"])
+        assert protection["merge_method_bypass"] == MERGE_METHOD_BYPASS[branch], (
+            f"{branch} merge method bypass must be {MERGE_METHOD_BYPASS[branch]}"
+        )
         checks = protection["required_status_checks"]
         assert set(checks) == {"strict", "contexts"}, f"{branch} must declare strict and contexts"
         assert type(checks["strict"]) is bool, f"{branch} strict must be a boolean"
@@ -160,6 +167,17 @@ def effective_merge_methods(rules: list[dict]) -> list[str] | None:
     return sorted(set.intersection(*allowed)) if allowed else None
 
 
+def merge_method_bypass(repository: str, rules: list[dict]) -> list[dict]:
+    """Return the actors that can bypass each ruleset with a pull request rule."""
+    ids = sorted({rule["ruleset_id"] for rule in rules if rule["type"] == "pull_request"})
+    assert all(type(ruleset) is int for ruleset in ids), "Ruleset IDs must be integers"
+    actors = [
+        {tuple(sorted(actor.items())) for actor in github_json(f"repos/{repository}/rulesets/{ruleset}")["bypass_actors"]}
+        for ruleset in ids
+    ]
+    return [dict(actor) for actor in sorted(set.intersection(*actors))] if actors else []
+
+
 def read_branch_settings(repository: str) -> dict:
     """Combine classic checks and active rulesets for the authenticated operator check."""
     assert re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository), "Invalid repository identity"
@@ -184,6 +202,7 @@ def read_branch_settings(repository: str) -> dict:
             "required_status_checks": {"strict": strict, "contexts": sorted(contexts)},
             "merge_queue": queues[0] if queues else None,
             "allowed_merge_methods": effective_merge_methods(rules),
+            "merge_method_bypass": merge_method_bypass(repository, rules),
         }
     return settings
 

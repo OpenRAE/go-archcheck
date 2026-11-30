@@ -4,7 +4,8 @@ name: Sync main -> dev
 #
 # Release Please cuts releases on `main`: when its `chore(main): release ...` PR merges,
 # the version bump + CHANGELOG commit lives ONLY on `main`. This workflow opens a
-# back-merge PR (main -> dev) so `dev` catches up automatically — a human just merges it.
+# back-merge PR (main -> dev) so `dev` catches up automatically. An administrator merges it
+# with a merge commit, because a squash merge drops the main commits (decision 0010).
 #
 # Why `push: main` and not `release: published`: Release Please creates the GitHub Release
 # with GITHUB_TOKEN, and GITHUB_TOKEN-created events do not trigger other workflows — a
@@ -139,5 +140,5 @@ jobs:
           else
             gh pr create --base dev --head "${branch}" \
               --title "chore: sync main -> dev" \
-              --body "Automated back-merge: brings release commit(s) from \`main\` into \`dev\` so the branches stay in sync. \`main\` is ahead of \`dev\` only by the release commit. \`dev\`'s required checks do not run on this bot-opened PR — maintainer review and merge is required; this is a real PR with normal conflict handling, never an auto-merge around branch protection."
+              --body "This automated pull request merges \`main\` into \`dev\`. Required checks do not run on a pull request that the built-in token opens. An administrator reviews it and merges it with a merge commit: \`gh pr merge <number> --merge --admin\`. A squash merge drops the commits of \`main\` (decision 0010)."
           fi

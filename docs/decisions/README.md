@@ -16,6 +16,7 @@ The [architecture design records](../../architecture/designs) explain changes to
 | [0007](0007-rename-to-go-archcheck.md) | The repository and the module are `go-archcheck`. See the [module rename](../../architecture/designs/0005-rename-module.md). |
 | [0008](0008-documentation-by-reader-need.md) | The documentation has a separate page for each reader need. |
 | [0009](0009-strict-dev-without-merge-queue.md) | Pull requests to `dev` merge with strict status checks and no merge queue. |
+| [0010](0010-sync-pull-requests-merge-commit.md) | Sync pull requests from `main` merge into `dev` with a merge commit. |
 
 ## Module map
 
@@ -24,4 +25,4 @@ The records below apply to that module.
 
 | Path | Implementation files | Records |
 | --- | --- | --- |
-| `.` | [`architecture/model.yaml`](../../architecture/model.yaml), [`Makefile`](../../Makefile), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`scripts/check_config.py`](../../scripts/check_config.py), [`cmd/archcheck/reserve.go`](../../cmd/archcheck/reserve.go) | 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009 |
+| `.` | [`architecture/model.yaml`](../../architecture/model.yaml), [`Makefile`](../../Makefile), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`scripts/check_config.py`](../../scripts/check_config.py), [`cmd/archcheck/reserve.go`](../../cmd/archcheck/reserve.go) | 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010 |
