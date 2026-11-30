@@ -13,7 +13,7 @@
         ]
       },
       "merge_queue": null,
-      "allowed_merge_methods": ["squash"]
+      "allowed_merge_methods": ["merge", "squash"]
     },
     "main": {
       "required_status_checks": {

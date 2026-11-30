@@ -85,7 +85,7 @@ class PolicyTest(unittest.TestCase):
         read.assert_called_once_with(REPOSITORY)
         self.assertIn("Live GitHub protection matches the baseline", output.getvalue())
         for change in (
-            lambda value: value["dev"].update(allowed_merge_methods=["merge", "squash"]),
+            lambda value: value["dev"].update(allowed_merge_methods=["squash"]),
             lambda value: value["main"].update(allowed_merge_methods=["merge"]),
         ):
             drift = settings()

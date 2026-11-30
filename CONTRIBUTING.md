@@ -56,6 +56,12 @@ A pull request merges only when it is up to date with `dev` and each required ch
 
 Decision record [0009](docs/decisions/0009-strict-dev-without-merge-queue.md) states the branch protection and its policy check.
 
+Pull requests to `dev` merge with a squash merge.
+A sync pull request from `main` is the exception.
+
+Merge a sync pull request with "Create a merge commit".
+Decision record [0010](docs/decisions/0010-sync-pull-requests-merge-commit.md) states this rule.
+
 ## Upstream jobs
 
 These checks run only in `OpenRAE/go-archcheck`, because they need its secrets or its maintainer:
