@@ -1,14 +1,20 @@
-# A model that breaks the schema fails at the JSON pointer of the value.
-exitcode 1 archcheck
-stderr '^architecture/model.yaml: model: the value at "/version" breaks the schema'
-stderr '^archcheck: 1 finding$'
+# Code that breaks a rule fails with the finding, its fix and the count.
+exitcode 1 starchart
+! stdout .
+stderr '^internal/core/core.go:6: no-env: use of os.Getenv breaks the rule'
+stderr '^\tfix: Pass the value in.$'
+stderr '^starchart: 1 finding$'
+
+# Without the code check, the same module has no findings.
+exec starchart -code=false
+stdout '^starchart: no findings$'
 
 -- go.mod --
 module example.com/m
 
 go 1.27
 -- architecture/model.yaml --
-version: 2
+version: 1
 module: example.com/m
 system:
   id: m
@@ -47,5 +53,7 @@ title: Start
 -- internal/core/core.go --
 package core
 
-// Name returns the name of the core.
-func Name() string { return "core" }
+import "os"
+
+// Name returns the name from the environment.
+func Name() string { return os.Getenv("NAME") }

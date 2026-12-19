@@ -1,9 +1,9 @@
-// Command archcheck checks a Go module against its architecture model.
+// Command starchart checks a Go module against its architecture model.
 //
 // Both forms use the module root as the working directory.
 //
-//	archcheck [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
-//	archcheck reserve -repo owner/name -issue N [-designs dir]
+//	starchart [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
+//	starchart reserve -repo owner/name -issue N [-designs dir]
 //
 // The command checks the model, design records, and Go packages. The
 // -code=false flag skips the package check. The -base-model and -base-designs
@@ -35,10 +35,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/OpenRAE/go-archcheck/internal/code"
-	"github.com/OpenRAE/go-archcheck/internal/finding"
-	"github.com/OpenRAE/go-archcheck/internal/model"
-	"github.com/OpenRAE/go-archcheck/internal/record"
+	"github.com/autarchy-ai/starchart/internal/code"
+	"github.com/autarchy-ai/starchart/internal/finding"
+	"github.com/autarchy-ai/starchart/internal/model"
+	"github.com/autarchy-ai/starchart/internal/record"
 )
 
 func main() {
@@ -79,23 +79,23 @@ func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environ
 	}
 	findings, err := check(ctx, opts, fsys, dir)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "archcheck: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "starchart: %v\n", err)
 		return 1
 	}
 	for _, f := range findings {
 		_, _ = fmt.Fprintln(stderr, f)
 	}
 	if len(findings) > 0 {
-		_, _ = fmt.Fprintf(stderr, "archcheck: %d %s\n", len(findings), plural(len(findings), "finding", "findings"))
+		_, _ = fmt.Fprintf(stderr, "starchart: %d %s\n", len(findings), plural(len(findings), "finding", "findings"))
 		return 1
 	}
-	_, _ = fmt.Fprintln(stdout, "archcheck: no findings")
+	_, _ = fmt.Fprintln(stdout, "starchart: no findings")
 	return 0
 }
 
 func parse(args []string, stderr io.Writer) (options, bool) {
 	var opts options
-	flags := flag.NewFlagSet("archcheck", flag.ContinueOnError)
+	flags := flag.NewFlagSet("starchart", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&opts.model, "model", "architecture/model.yaml", "the path of the architecture model")
 	flags.StringVar(&opts.designs, "designs", "architecture/designs", "the directory of the design records")
@@ -107,7 +107,7 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 		return options{}, false
 	}
 	if flags.NArg() != 0 || (opts.baseModel == "") != (opts.baseDesigns == "") {
-		_, _ = fmt.Fprintln(stderr, "usage: archcheck [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]")
+		_, _ = fmt.Fprintln(stderr, "usage: starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]")
 		_, _ = fmt.Fprintln(stderr, "       "+strings.TrimPrefix(reserveUsage, "usage: "))
 		return options{}, false
 	}

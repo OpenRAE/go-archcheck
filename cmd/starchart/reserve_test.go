@@ -293,7 +293,7 @@ func TestReserveLostResponse(t *testing.T) {
 	f, server := newFakeGitHub(t)
 	f.dropRefResponse = true
 	status, stdout, stderr := runReserveCommand(t.Context(), testEnv(server.URL), records(1), "-repo", "o/r", "-issue", "38")
-	if status != 1 || stdout != "" || !strings.Contains(stderr, "archcheck: create design/0002: the outcome is unknown, so do not use the number: ") {
+	if status != 1 || stdout != "" || !strings.Contains(stderr, "starchart: create design/0002: the outcome is unknown, so do not use the number: ") {
 		t.Errorf("reserve = %d, %q, %q, want 1 and an unknown outcome", status, stdout, stderr)
 	}
 	if f.posts() != 1 {
@@ -313,7 +313,7 @@ func TestReserveFailures(t *testing.T) {
 		{
 			name:     "other 422",
 			setup:    func(f *fakeGitHub) { f.refFailure = func(string) (int, string) { return 422, "Object does not exist" } },
-			stderr:   `archcheck: create design/0002: GitHub returned 422 "Object does not exist"`,
+			stderr:   `starchart: create design/0002: GitHub returned 422 "Object does not exist"`,
 			refPosts: 1,
 		},
 		{
@@ -389,7 +389,7 @@ func TestReserveFailures(t *testing.T) {
 		{
 			name:   "no free number",
 			setup:  func(f *fakeGitHub) { f.addTag(9999, 1) },
-			stderr: "archcheck: no design number up to 9999 is free",
+			stderr: "starchart: no design number up to 9999 is free",
 		},
 	}
 	for _, tc := range tests {
@@ -460,12 +460,12 @@ func TestReserveUsage(t *testing.T) {
 		args   []string
 		stderr string
 	}{
-		{name: "no repository", args: []string{"-issue", "1"}, stderr: "usage: archcheck reserve"},
-		{name: "bad repository", args: []string{"-repo", "o/r/x", "-issue", "1"}, stderr: "usage: archcheck reserve"},
-		{name: "dot repository", args: []string{"-repo", "o/..", "-issue", "1"}, stderr: "usage: archcheck reserve"},
-		{name: "no issue", args: []string{"-repo", "o/r"}, stderr: "usage: archcheck reserve"},
-		{name: "negative issue", args: []string{"-repo", "o/r", "-issue", "-1"}, stderr: "usage: archcheck reserve"},
-		{name: "argument", args: []string{"-repo", "o/r", "-issue", "1", "extra"}, stderr: "usage: archcheck reserve"},
+		{name: "no repository", args: []string{"-issue", "1"}, stderr: "usage: starchart reserve"},
+		{name: "bad repository", args: []string{"-repo", "o/r/x", "-issue", "1"}, stderr: "usage: starchart reserve"},
+		{name: "dot repository", args: []string{"-repo", "o/..", "-issue", "1"}, stderr: "usage: starchart reserve"},
+		{name: "no issue", args: []string{"-repo", "o/r"}, stderr: "usage: starchart reserve"},
+		{name: "negative issue", args: []string{"-repo", "o/r", "-issue", "-1"}, stderr: "usage: starchart reserve"},
+		{name: "argument", args: []string{"-repo", "o/r", "-issue", "1", "extra"}, stderr: "usage: starchart reserve"},
 		{name: "unknown flag", args: []string{"-unknown"}, stderr: "flag provided but not defined"},
 	}
 	for _, tc := range tests {
@@ -481,7 +481,7 @@ func TestReserveUsage(t *testing.T) {
 func TestReserveNoToken(t *testing.T) {
 	env := environment{api: "http://unused.invalid", getenv: func(string) string { return "" }}
 	status, _, stderr := runReserveCommand(t.Context(), env, fstest.MapFS{}, "-repo", "o/r", "-issue", "1")
-	if status != 1 || !strings.Contains(stderr, "archcheck: GH_TOKEN must hold a GitHub token") {
+	if status != 1 || !strings.Contains(stderr, "starchart: GH_TOKEN must hold a GitHub token") {
 		t.Errorf("reserve = %d, %q, want 1 and a missing token", status, stderr)
 	}
 }
@@ -513,7 +513,7 @@ func TestReserveWriteFailure(t *testing.T) {
 	f, server := newFakeGitHub(t)
 	var errOut bytes.Buffer
 	status := run(t.Context(), []string{"reserve", "-repo", "o/r", "-issue", "38"}, records(1), ".", testEnv(server.URL), failWriter{}, &errOut)
-	if status != 1 || !strings.Contains(errOut.String(), "archcheck: design/0002 is reserved, but the number was not written: disk full") {
+	if status != 1 || !strings.Contains(errOut.String(), "starchart: design/0002 is reserved, but the number was not written: disk full") {
 		t.Errorf("reserve = %d, %q, want 1 and a write failure", status, errOut.String())
 	}
 	if f.posts() != 1 {

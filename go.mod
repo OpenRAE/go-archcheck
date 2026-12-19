@@ -1,4 +1,4 @@
-module github.com/OpenRAE/go-archcheck
+module github.com/autarchy-ai/starchart
 
 go 1.27.0
 

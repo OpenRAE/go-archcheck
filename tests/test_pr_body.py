@@ -24,7 +24,7 @@ No ADR required.
 ## Test Plan
 make check passed.
 """
-REPOSITORY = {"full_name": "OpenRAE/go-archcheck"}
+REPOSITORY = {"full_name": "autarchy-ai/starchart"}
 
 
 def pull_request(base, head, head_repository=REPOSITORY, body=""):
@@ -61,7 +61,7 @@ class PullRequestBodyTest(unittest.TestCase):
     def test_branch_syncs_in_this_repository_skip_the_body(self):
         for base, head in (
             ("main", "dev"),
-            ("main", "release-please--branches--main--components--go-archcheck"),
+            ("main", "release-please--branches--main--components--starchart"),
             ("dev", "sync/main-to-dev"),
         ):
             with self.subTest(base=base, head=head):
@@ -72,7 +72,7 @@ class PullRequestBodyTest(unittest.TestCase):
             ("dev", "feature", REPOSITORY),
             ("main", "feature", REPOSITORY),
             ("dev", "main", REPOSITORY),
-            ("main", "dev", {"full_name": "fork/go-archcheck"}),
+            ("main", "dev", {"full_name": "fork/starchart"}),
             ("dev", "sync/main-to-dev", None),
         ):
             with self.subTest(base=base, head=head, repository=repository):
@@ -95,7 +95,7 @@ class PullRequestBodyTest(unittest.TestCase):
     def test_event_cli_rejects_missing_sections(self):
         with tempfile.TemporaryDirectory() as directory:
             event = Path(directory) / "event.json"
-            event.write_text(json.dumps({"pull_request": pull_request("main", "dev", {"full_name": "fork/go-archcheck"})}))
+            event.write_text(json.dumps({"pull_request": pull_request("main", "dev", {"full_name": "fork/starchart"})}))
             with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event)}):
                 with patch.object(sys, "stderr", io.StringIO()):
                     with self.assertRaises(SystemExit) as result:

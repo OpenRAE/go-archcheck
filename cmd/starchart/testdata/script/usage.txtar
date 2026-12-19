@@ -1,16 +1,16 @@
-# -model and -designs name other paths for the model and the records.
-exec archcheck -model arch/model.yaml -designs arch/designs
-stdout '^archcheck: no findings$'
-
-# The default paths do not exist in this module.
-exitcode 1 archcheck
-stderr 'read the model'
+# A usage error prints the usage and fails.
+exitcode 2 starchart extra
+stderr '^usage: starchart'
+exitcode 2 starchart -base-model base.yaml
+stderr '^usage: starchart'
+exitcode 2 starchart -unknown
+stderr 'flag provided but not defined: -unknown'
 
 -- go.mod --
 module example.com/m
 
 go 1.27
--- arch/model.yaml --
+-- architecture/model.yaml --
 version: 1
 module: example.com/m
 system:
@@ -41,7 +41,7 @@ rules:
       test_files: false
     forbid_symbols: [os.Getenv]
     fix: Pass the value in.
--- arch/designs/0001-start.md --
+-- architecture/designs/0001-start.md --
 ---
 design: 1
 issue: 1
