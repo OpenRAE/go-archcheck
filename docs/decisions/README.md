@@ -18,6 +18,11 @@ The [architecture design records](../../architecture/designs) explain changes to
 | [0009](0009-strict-dev-without-merge-queue.md) | Pull requests to `dev` merge with strict status checks and no merge queue. |
 | [0010](0010-sync-pull-requests-merge-commit.md) | Sync pull requests from `main` merge into `dev` with a merge commit. |
 
+## Proposals
+
+See the [numbered proposals in this directory](./) for designs under review, starting with [Go semantic evidence](0011-semantic-evidence.md).
+The table and module map list adopted decisions.
+
 ## Module map
 
 The repository has one module, at the root path `.`.
