@@ -2,7 +2,7 @@
 // never depends on them.
 module github.com/OpenRAE/go-archcheck/tools
 
-go 1.27.4
+go 1.27.5
 
 tool (
 	github.com/OpenRAE/go-rae-gremlins/cmd/gremlins
