@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/OpenRAE/go-archcheck/internal/finding"
+	"github.com/autarchy-ai/starchart/internal/finding"
 )
 
 func TestReservationFormat(t *testing.T) {
@@ -114,7 +114,7 @@ func TestCheckReservations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Check() error = %v", err)
 	}
-	const fix = "Reserve the design number for the issue of the record with archcheck reserve, and fetch the reservation tags before the check."
+	const fix = "Reserve the design number for the issue of the record with starchart reserve, and fetch the reservation tags before the check."
 	want := []finding.Finding{
 		{Location: "d/0002-layers.md", Rule: finding.Record, Message: "design number 2 has no reservation tag design/0002", Fix: fix},
 		{Location: "d/0003-other.md", Rule: finding.Record, Message: "the reservation tag design/0003 names issue 8, but the front matter states issue 5", Fix: fix},

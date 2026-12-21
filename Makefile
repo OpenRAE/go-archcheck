@@ -104,8 +104,8 @@ arch:
 	@if [ -n "$$BASE_REV" ] && git cat-file -e "$$BASE_REV:architecture/model.yaml" 2>/dev/null; then \
 		git show "$$BASE_REV:architecture/model.yaml" > .cache/base-model.yaml; \
 		git ls-tree --name-only "$$BASE_REV" architecture/designs/ > .cache/base-designs.txt; \
-		$(GO) run ./cmd/archcheck -reservations .cache/reservations.txt -base-model .cache/base-model.yaml -base-designs .cache/base-designs.txt; \
-	else $(GO) run ./cmd/archcheck -reservations .cache/reservations.txt; fi
+		$(GO) run ./cmd/starchart -reservations .cache/reservations.txt -base-model .cache/base-model.yaml -base-designs .cache/base-designs.txt; \
+	else $(GO) run ./cmd/starchart -reservations .cache/reservations.txt; fi
 
 # The download stops before extraction when the SHA-256 is not the recorded value.
 # The ste-cli installer of the package verifies the ste-cli archive in the same way.
