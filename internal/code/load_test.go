@@ -2,12 +2,16 @@ package code
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"golang.org/x/tools/go/packages"
@@ -17,7 +21,7 @@ func TestLoadFixture(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads packages with the go command")
 	}
-	g, err := Load(context.Background(), "testdata/fixture")
+	g, err := Load("testdata/fixture")
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -55,7 +59,7 @@ func TestLoadFixture(t *testing.T) {
 }
 
 func TestLoadErrors(t *testing.T) {
-	if _, err := Load(context.Background(), "testdata/missing"); err == nil {
+	if _, err := Load("testdata/missing"); err == nil {
 		t.Errorf("Load() of a directory with no go.mod error = nil, want an error")
 	}
 }
@@ -74,7 +78,7 @@ func TestLoadPackageError(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := Load(context.Background(), dir); err == nil || !strings.Contains(err.Error(), "broken.go") {
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "broken.go") {
 		t.Errorf("Load() of a package with a syntax error = %v, want an error for broken.go", err)
 	}
 }
@@ -123,7 +127,7 @@ func TestLoadPortError(t *testing.T) {
 		"p/p_plan9.go":   "package p\n\nvar x int = \"text\"\n",
 		"p/p_windows.go": "package p\n",
 	})
-	_, err := Load(context.Background(), dir)
+	_, err := Load(dir)
 	if err == nil || !strings.Contains(err.Error(), "for plan9/386") || !strings.Contains(err.Error(), "p_plan9.go") {
 		t.Errorf("Load() of a package with a type error for plan9 = %v, want an error for plan9/386 and p_plan9.go", err)
 	}
@@ -261,7 +265,7 @@ func TestLoadCgoFileOfOtherPort(t *testing.T) {
 		"p/p.go":       "package p\n",
 		"p/c_plan9.go": "package p\n\nimport \"C\"\n",
 	})
-	g, err := Load(context.Background(), dir)
+	g, err := Load(dir)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -275,5 +279,131 @@ func TestPortEnv(t *testing.T) {
 	want := []string{"GOOS=plan9", "GOARCH=arm", "CGO_ENABLED=0"}
 	if diff := cmp.Diff(want, env[len(env)-3:]); diff != "" {
 		t.Errorf("env() tail mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestMain also supplies a local package driver for cancellation tests.
+func TestMain(m *testing.M) {
+	if marker := os.Getenv("STARCHART_LOAD_MARKER"); marker != "" {
+		if err := runCancellationDriver(marker); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// runCancellationDriver records a blocked query inside the marker directory.
+func runCancellationDriver(marker string) error {
+	var req packages.DriverRequest
+	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+		return err
+	}
+	if os.Getenv("STARCHART_LOAD_PHASE") != "syntax" || req.Mode&packages.NeedSyntax != 0 {
+		if err := recordBlockedQuery(marker); err != nil {
+			return err
+		}
+		time.Sleep(10 * time.Second)
+	}
+	return json.NewEncoder(os.Stdout).Encode(packages.DriverResponse{Compiler: "gc", Arch: runtime.GOARCH})
+}
+
+func recordBlockedQuery(marker string) error {
+	root, err := os.OpenRoot(filepath.Dir(marker))
+	if err != nil {
+		return err
+	}
+	f, err := root.OpenFile(filepath.Base(marker), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return errors.Join(err, root.Close())
+	}
+	_, err = f.WriteString("load\n")
+	return errors.Join(err, f.Close(), root.Close())
+}
+
+// TestLoadContextCanceledAfterStart cancels actual driver queries, including
+// the syntax load and a port query while other ports wait for capacity.
+func TestLoadContextCanceledAfterStart(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{"dependencies", "syntax", "ports"} {
+		t.Run(phase, func(t *testing.T) {
+			checkLoadCanceledAfterStart(t, exe, phase)
+		})
+	}
+}
+
+func checkLoadCanceledAfterStart(t *testing.T, exe, phase string) {
+	t.Helper()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27.0\n"})
+	root, openErr := os.OpenRoot(dir)
+	if openErr != nil {
+		t.Fatal(openErr)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Setenv("GOPACKAGESDRIVER", exe)
+	t.Setenv("STARCHART_LOAD_MARKER", filepath.Join(dir, "started"))
+	t.Setenv("STARCHART_LOAD_PHASE", phase)
+	old := runtime.GOMAXPROCS(1)
+	t.Cleanup(func() { runtime.GOMAXPROCS(old) })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		if phase == "ports" {
+			_, err := includedFiles(ctx, dir, ports(), []string{"p.go"})
+			done <- err
+			return
+		}
+		_, err := LoadContext(ctx, dir)
+		done <- err
+	}()
+	waitForBlockedQuery(t, root, done)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("load error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("load did not stop after cancellation")
+	}
+	data, err := root.ReadFile("started")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(data), "load\n"); got != 1 {
+		t.Errorf("started %d blocked queries, want 1", got)
+	}
+}
+
+func waitForBlockedQuery(t *testing.T, root *os.Root, done <-chan error) {
+	t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		data, err := root.ReadFile("started")
+		if err == nil && strings.Contains(string(data), "load\n") {
+			return
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("load returned before the driver started: %v", err)
+		case <-deadline.C:
+			t.Fatal("package driver did not start")
+		case <-tick.C:
+		}
 	}
 }

@@ -146,7 +146,7 @@ func check(ctx context.Context, opts options, fsys fs.FS, dir string) ([]finding
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	g, err := code.Load(ctx, dir)
+	g, err := code.LoadContext(ctx, dir)
 	if err != nil {
 		return nil, err
 	}

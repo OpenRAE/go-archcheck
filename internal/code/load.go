@@ -80,14 +80,19 @@ type Symbol struct {
 	Line int
 }
 
-// Load loads every package of the Go module in dir, with its test files. A
+// Load loads every package using a background context.
+func Load(dir string) (Graph, error) {
+	return LoadContext(context.Background(), dir)
+}
+
+// LoadContext loads every package of the Go module in dir, with its test files. A
 // module with no package gives a graph with no packages. It first loads the
 // packages for the environment of the process. When build constraints
 // exclude a Go file, it loads the packages of the unread files again for each
 // port that includes one of them. The go command selects the files for a port
 // with the effective build settings of the port. Cancellation of ctx stops
 // package loading and prevents further target loads.
-func Load(ctx context.Context, dir string) (Graph, error) {
+func LoadContext(ctx context.Context, dir string) (Graph, error) {
 	if err := ctx.Err(); err != nil {
 		return Graph{}, err
 	}
