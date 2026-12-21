@@ -11,7 +11,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-func TestRegressionInspectAlternateModule(t *testing.T) {
+func TestInspectAlternateModule(t *testing.T) {
 	dir := inspectFixture(t, map[string]string{
 		"go.mod":        "module example.com/m\n\ngo 1.27.0\n",
 		"alternate.mod": "module example.com/other\n\ngo 1.27.0\n",
@@ -28,7 +28,7 @@ func TestRegressionInspectAlternateModule(t *testing.T) {
 	}
 }
 
-func TestRegressionInspectTestOnlyDirectories(t *testing.T) {
+func TestInspectTestOnlyDirectories(t *testing.T) {
 	for _, tests := range []bool{false, true} {
 		t.Run(map[bool]string{false: "production", true: "tests"}[tests], func(t *testing.T) {
 			dir := inspectFixture(t, map[string]string{
@@ -57,7 +57,7 @@ func TestRegressionInspectTestOnlyDirectories(t *testing.T) {
 	}
 }
 
-func TestRegressionInspectOverlay(t *testing.T) {
+func TestInspectOverlay(t *testing.T) {
 	overlayRegression(t, func(t *testing.T, dir string) {
 		t.Helper()
 		r, err := Inspect(t.Context(), dir, false)
@@ -122,7 +122,7 @@ func overlayFixture(t *testing.T, saved bool, spelling, quote string) string {
 	return dir
 }
 
-func TestRegressionInspectRejectsOutsideSource(t *testing.T) {
+func TestInspectRejectsOutsideSource(t *testing.T) {
 	dir := outsideSourceFixture(t)
 	r, err := Inspect(t.Context(), dir, false)
 	if !errors.Is(err, ErrInspectionIncomplete) || !cmp.Equal(r, Inspection{}) {

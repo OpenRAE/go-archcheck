@@ -10,7 +10,7 @@ import (
 	"testing/fstest"
 )
 
-func TestRegressionCommandsRejectOutsideSource(t *testing.T) {
+func TestInspectCommandsRejectOutsideSource(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("CGO_ENABLED", "0")
@@ -37,7 +37,7 @@ func TestRegressionCommandsRejectOutsideSource(t *testing.T) {
 	}
 }
 
-func TestRegressionCommandsRejectOverlay(t *testing.T) {
+func TestInspectCommandsRejectOverlay(t *testing.T) {
 	for _, spelling := range []string{"-overlay=", "--overlay="} {
 		t.Run(spelling, func(t *testing.T) {
 			t.Setenv("GOWORK", "off")

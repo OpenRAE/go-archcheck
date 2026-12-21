@@ -495,3 +495,39 @@ func TestOtherPortsCancellationCheckpoints(t *testing.T) {
 		})
 	}
 }
+
+func TestModulePathRejectsDuplicateDeclarations(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/m\nmodule example.com/other\n"})
+	if _, err := modulePath(dir); err == nil {
+		t.Fatal("accepted conflicting module declarations")
+	}
+}
+
+func TestPackageModuleError(t *testing.T) {
+	p := &packages.Package{Module: &packages.Module{Error: &packages.ModuleError{Err: "module failed"}}}
+	if err := packageErrors([]*packages.Package{p}); err == nil || !strings.Contains(err.Error(), "module failed") {
+		t.Fatalf("module error=%v", err)
+	}
+}
+
+func TestLoadRejectsOutsideSource(t *testing.T) {
+	dir := outsideSourceFixture(t)
+	g, err := Load(t.Context(), dir)
+	if err == nil || !cmp.Equal(g, Graph{}) {
+		t.Fatalf("graph=%+v error=%v", g, err)
+	}
+	if strings.Contains(err.Error(), "example.com/m/z") {
+		t.Fatalf("source data disclosed: %v", err)
+	}
+}
+
+func TestLoadOverlay(t *testing.T) {
+	overlayRegression(t, func(t *testing.T, dir string) {
+		t.Helper()
+		g, err := Load(t.Context(), dir)
+		if err == nil || !strings.Contains(err.Error(), "source overlays") || !cmp.Equal(g, Graph{}) {
+			t.Fatalf("graph=%+v error=%v", g, err)
+		}
+	})
+}
