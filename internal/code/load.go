@@ -4,6 +4,7 @@ package code
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -84,8 +85,12 @@ type Symbol struct {
 // packages for the environment of the process. When build constraints
 // exclude a Go file, it loads the packages of the unread files again for each
 // port that includes one of them. The go command selects the files for a port
-// with the effective build settings of the port.
-func Load(dir string) (Graph, error) {
+// with the effective build settings of the port. Cancellation of ctx stops
+// package loading and prevents further target loads.
+func Load(ctx context.Context, dir string) (Graph, error) {
+	if err := ctx.Err(); err != nil {
+		return Graph{}, err
+	}
 	modPath, err := modulePath(dir)
 	if err != nil {
 		return Graph{}, err
@@ -95,31 +100,37 @@ func Load(dir string) (Graph, error) {
 		return Graph{}, fmt.Errorf("resolve %s: %w", dir, err)
 	}
 	b := graphBuilder{root: root, byPath: make(map[string]*Package), read: make(map[string]bool)}
-	if err = b.add(nil, []string{"./..."}); err != nil {
+	if err = b.add(ctx, nil, []string{"./..."}); err != nil {
 		return Graph{}, err
 	}
 	fsys := os.DirFS(root)
 	missed := unread(fsys, ".", b.read)
 	ps := ports()
-	included, err := includedFiles(root, ps, missed)
+	included, err := includedFiles(ctx, root, ps, missed)
 	if err != nil {
 		return Graph{}, err
 	}
 	tried := make(map[string]bool)
 	for i, p := range ps {
+		if err := ctx.Err(); err != nil {
+			return Graph{}, err
+		}
 		matched := slices.DeleteFunc(slices.Clone(included[i]), func(name string) bool {
 			return tried[name] || !slices.Contains(missed, name)
 		})
 		if len(matched) == 0 {
 			continue
 		}
-		if err := b.add(p.env(), dirPatterns(matched)); err != nil {
+		if err := b.add(ctx, p.env(), dirPatterns(matched)); err != nil {
 			return Graph{}, fmt.Errorf("for %s/%s: %w", p.goos, p.goarch, err)
 		}
 		for _, name := range matched {
 			tried[name] = true
 		}
 		missed = unread(fsys, ".", b.read)
+	}
+	if err := ctx.Err(); err != nil {
+		return Graph{}, err
 	}
 	return b.graph(modPath, missed), nil
 }
@@ -152,7 +163,10 @@ func ports() []port {
 // forward slashes. It asks the go command for the ports concurrently, with a
 // maximum of GOMAXPROCS queries at a time. For an error, it returns the error
 // of the first port in ps that fails.
-func includedFiles(root string, ps []port, names []string) ([][]string, error) {
+func includedFiles(ctx context.Context, root string, ps []port, names []string) ([][]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !strings.HasSuffix(name, ".go") })
 	result := make([][]string, len(ps))
 	if len(names) == 0 {
@@ -161,14 +175,27 @@ func includedFiles(root string, ps []port, names []string) ([][]string, error) {
 	errs := make([]error, len(ps))
 	limit := make(chan struct{}, runtime.GOMAXPROCS(0))
 	var wg sync.WaitGroup
+
+schedule:
 	for i, p := range ps {
+		select {
+		case <-ctx.Done():
+			break schedule
+		case limit <- struct{}{}:
+		}
+		if ctx.Err() != nil {
+			<-limit
+			break
+		}
 		wg.Go(func() {
-			limit <- struct{}{}
 			defer func() { <-limit }()
-			result[i], errs[i] = p.includes(root, names)
+			result[i], errs[i] = p.includes(ctx, root, names)
 		})
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	for i, err := range errs {
 		if err != nil {
 			return nil, fmt.Errorf("for %s/%s: %w", ps[i].goos, ps[i].goarch, err)
@@ -183,9 +210,15 @@ func includedFiles(root string, ps []port, names []string) ([][]string, error) {
 // the selection uses the same build settings as that load, such as the tags
 // of GOFLAGS and the architecture feature tags of the port. The cgo build tag
 // is off, so a file that imports "C" is not included.
-func (p port) includes(root string, names []string) ([]string, error) {
+func (p port) includes(ctx context.Context, root string, names []string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	patterns := dirPatterns(names)
-	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedFiles, Dir: root, Env: p.env(), Tests: true}, patterns...)
+	pkgs, err := packages.Load(&packages.Config{Context: ctx, Mode: packages.NeedFiles, Dir: root, Env: p.env(), Tests: true}, patterns...)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("list the files of %s: %w", strings.Join(patterns, " "), err)
 	}
@@ -243,8 +276,14 @@ func modulePath(dir string) (string, error) {
 // load loads the packages of the module in dir that match the patterns, with
 // their test variants. A nil env is the environment of the process. It fails
 // when a package has an error.
-func load(dir string, env []string, patterns []string, mode packages.LoadMode) ([]*packages.Package, error) {
-	roots, err := packages.Load(&packages.Config{Mode: mode, Dir: dir, Env: env, Tests: true}, patterns...)
+func load(ctx context.Context, dir string, env []string, patterns []string, mode packages.LoadMode) ([]*packages.Package, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	roots, err := packages.Load(&packages.Config{Context: ctx, Mode: mode, Dir: dir, Env: env, Tests: true}, patterns...)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err == nil {
 		err = packageErrors(roots)
 	}
@@ -298,12 +337,12 @@ type graphBuilder struct {
 // add loads the packages of the module that match the patterns with the
 // environment env, and adds the files that no earlier load read. A nil env is
 // the environment of the process.
-func (b *graphBuilder) add(env, patterns []string) error {
-	deps, err := load(b.root, env, patterns, packages.NeedName|packages.NeedImports|packages.NeedDeps|packages.NeedModule)
+func (b *graphBuilder) add(ctx context.Context, env, patterns []string) error {
+	deps, err := load(ctx, b.root, env, patterns, packages.NeedName|packages.NeedImports|packages.NeedDeps|packages.NeedModule)
 	if err != nil {
 		return err
 	}
-	roots, err := load(b.root, env, patterns, packages.NeedName|packages.NeedFiles|packages.NeedSyntax|packages.NeedTypes|
+	roots, err := load(ctx, b.root, env, patterns, packages.NeedName|packages.NeedFiles|packages.NeedSyntax|packages.NeedTypes|
 		packages.NeedTypesInfo|packages.NeedModule|packages.NeedForTest)
 	if err != nil {
 		return err

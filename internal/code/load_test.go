@@ -1,6 +1,7 @@
 package code
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,7 +17,7 @@ func TestLoadFixture(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads packages with the go command")
 	}
-	g, err := Load("testdata/fixture")
+	g, err := Load(context.Background(), "testdata/fixture")
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -54,7 +55,7 @@ func TestLoadFixture(t *testing.T) {
 }
 
 func TestLoadErrors(t *testing.T) {
-	if _, err := Load("testdata/missing"); err == nil {
+	if _, err := Load(context.Background(), "testdata/missing"); err == nil {
 		t.Errorf("Load() of a directory with no go.mod error = nil, want an error")
 	}
 }
@@ -73,7 +74,7 @@ func TestLoadPackageError(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "broken.go") {
+	if _, err := Load(context.Background(), dir); err == nil || !strings.Contains(err.Error(), "broken.go") {
 		t.Errorf("Load() of a package with a syntax error = %v, want an error for broken.go", err)
 	}
 }
@@ -122,7 +123,7 @@ func TestLoadPortError(t *testing.T) {
 		"p/p_plan9.go":   "package p\n\nvar x int = \"text\"\n",
 		"p/p_windows.go": "package p\n",
 	})
-	_, err := Load(dir)
+	_, err := Load(context.Background(), dir)
 	if err == nil || !strings.Contains(err.Error(), "for plan9/386") || !strings.Contains(err.Error(), "p_plan9.go") {
 		t.Errorf("Load() of a package with a type error for plan9 = %v, want an error for plan9/386 and p_plan9.go", err)
 	}
@@ -187,7 +188,7 @@ func TestPortIncludes(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := windows.includes(dir, tc.names)
+			got, err := windows.includes(context.Background(), dir, tc.names)
 			if err != nil {
 				t.Fatalf("includes(%q) error = %v", tc.names, err)
 			}
@@ -209,7 +210,7 @@ func TestIncludedFiles(t *testing.T) {
 		"a/a_plan9.go":   "package a\n",
 	})
 	ps := []port{{goos: "windows", goarch: "amd64"}, {goos: "linux", goarch: "arm"}, {goos: "plan9", goarch: "386"}}
-	got, err := includedFiles(dir, ps, []string{"a/a_windows.go", "a/a_plan9.go", "unlisted"})
+	got, err := includedFiles(context.Background(), dir, ps, []string{"a/a_windows.go", "a/a_plan9.go", "unlisted"})
 	if err != nil {
 		t.Fatalf("includedFiles() error = %v", err)
 	}
@@ -217,7 +218,7 @@ func TestIncludedFiles(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("includedFiles() mismatch (-want +got):\n%s", diff)
 	}
-	got, err = includedFiles(dir, ps, []string{"unlisted"})
+	got, err = includedFiles(context.Background(), dir, ps, []string{"unlisted"})
 	if err != nil || len(got) != len(ps) || slices.ContainsFunc(got, func(names []string) bool { return names != nil }) {
 		t.Errorf("includedFiles() with no Go file = %q, %v, want no files and no error", got, err)
 	}
@@ -234,7 +235,7 @@ func TestIncludedFilesError(t *testing.T) {
 		"a/a_windows.go": "package a\n",
 	})
 	ps := []port{{goos: "windows", goarch: "amd64"}, {goos: "plan9", goarch: "386"}}
-	_, err := includedFiles(dir, ps, []string{"a/a_windows.go"})
+	_, err := includedFiles(context.Background(), dir, ps, []string{"a/a_windows.go"})
 	if err == nil || !strings.HasPrefix(err.Error(), "for windows/amd64: list the files of ./a") {
 		t.Errorf("includedFiles() with a bad GOFLAGS = %v, want an error for windows/amd64 that names ./a", err)
 	}
@@ -260,7 +261,7 @@ func TestLoadCgoFileOfOtherPort(t *testing.T) {
 		"p/p.go":       "package p\n",
 		"p/c_plan9.go": "package p\n\nimport \"C\"\n",
 	})
-	g, err := Load(dir)
+	g, err := Load(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}

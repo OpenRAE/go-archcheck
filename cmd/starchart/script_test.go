@@ -2,16 +2,28 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/rogpeppe/go-internal/testscript"
 )
 
-// TestMain lets the scripts run the starchart command from the test binary.
+// TestMain lets the scripts run the command and supplies a package driver
+// for the cancellation regression test.
 func TestMain(m *testing.M) {
+	if marker := os.Getenv("STARCHART_LOAD_MARKER"); marker != "" {
+		if err := os.WriteFile(marker, nil, 0o600); err != nil {
+			os.Exit(1)
+		}
+		time.Sleep(10 * time.Second)
+		_, _ = fmt.Fprintf(os.Stdout, `{"Compiler":"gc","Arch":%q}`, runtime.GOARCH)
+		os.Exit(0)
+	}
 	testscript.Main(m, map[string]func(){"starchart": main})
 }
 

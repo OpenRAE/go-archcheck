@@ -202,7 +202,7 @@ func TestRunCanceled(t *testing.T) {
 	cancel()
 	fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(fixtureModel)}}
 	var out, errOut bytes.Buffer
-	if status := run(ctx, nil, fsys, ".", testEnv("http://unused.invalid"), &out, &errOut); status != 1 || !strings.Contains(errOut.String(), "context canceled") {
+	if status := run(ctx, nil, fsys, ".", testEnv("http://unused.invalid"), &out, &errOut); status != 1 || out.Len() != 0 || !strings.Contains(errOut.String(), "context canceled") {
 		t.Errorf("run() = %d, %q, want 1 and a canceled context", status, errOut.String())
 	}
 }

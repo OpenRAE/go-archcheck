@@ -1,11 +1,18 @@
 package code
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"golang.org/x/tools/go/packages"
 
 	"github.com/autarchy-ai/starchart/internal/finding"
 	"github.com/autarchy-ai/starchart/internal/model"
@@ -30,7 +37,7 @@ func TestRegressionLoadReadsFilesOfOtherPorts(t *testing.T) {
 		"plan9/plan9_plan9.go": "package plan9\n",
 	}
 	writeFiles(t, dir, files)
-	g, err := Load(dir)
+	g, err := Load(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -74,7 +81,7 @@ func TestRegressionLoadUsesEffectiveBuildTagsForOtherPorts(t *testing.T) {
 		"internal/core/pay/nofeature.go": "//go:build windows && !feature\n\npackage pay" + getenv,
 		"internal/core/pay/v4.go":        "//go:build windows && amd64.v4\n\npackage pay" + getenv,
 	})
-	g, err := Load(dir)
+	g, err := Load(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -116,7 +123,7 @@ func TestRegressionLoadQualifiesUnsafeBuiltins(t *testing.T) {
 		"p/q.go":   "package p\n\nimport u \"unsafe\"\n\nvar _ = u.Alignof(1)\n",
 		"p/len.go": "package p\n\nvar _ = len(\"a\")\n",
 	})
-	g, err := Load(dir)
+	g, err := Load(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -147,5 +154,92 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// TestMain also supplies a local package driver for cancellation tests.
+func TestMain(m *testing.M) {
+	if marker := os.Getenv("STARCHART_LOAD_MARKER"); marker != "" {
+		var req packages.DriverRequest
+		if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+			os.Exit(1)
+		}
+		if os.Getenv("STARCHART_LOAD_PHASE") != "syntax" || req.Mode&packages.NeedSyntax != 0 {
+			f, err := os.OpenFile(marker, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+			if err != nil {
+				os.Exit(1)
+			}
+			_, _ = f.WriteString("load\n")
+			_ = f.Close()
+			time.Sleep(10 * time.Second)
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(packages.DriverResponse{Compiler: "gc", Arch: runtime.GOARCH})
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// TestRegressionLoadCanceledAfterStart cancels actual driver queries, including
+// the syntax load and a port query while other ports wait for capacity.
+func TestRegressionLoadCanceledAfterStart(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{"dependencies", "syntax", "ports"} {
+		t.Run(phase, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27.0\n"})
+			marker := filepath.Join(dir, "started")
+			t.Setenv("GOPACKAGESDRIVER", exe)
+			t.Setenv("STARCHART_LOAD_MARKER", marker)
+			t.Setenv("STARCHART_LOAD_PHASE", phase)
+			old := runtime.GOMAXPROCS(1)
+			t.Cleanup(func() { runtime.GOMAXPROCS(old) })
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				if phase == "ports" {
+					_, err := includedFiles(ctx, dir, ports(), []string{"p.go"})
+					done <- err
+					return
+				}
+				_, err := Load(ctx, dir)
+				done <- err
+			}()
+			deadline := time.NewTimer(5 * time.Second)
+			defer deadline.Stop()
+			tick := time.NewTicker(10 * time.Millisecond)
+			defer tick.Stop()
+			for {
+				if data, err := os.ReadFile(marker); err == nil && strings.Contains(string(data), "load\n") {
+					break
+				}
+				select {
+				case err := <-done:
+					t.Fatalf("load returned before the driver started: %v", err)
+				case <-deadline.C:
+					t.Fatal("package driver did not start")
+				case <-tick.C:
+				}
+			}
+			cancel()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("load error = %v, want context.Canceled", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("load did not stop after cancellation")
+			}
+			data, err := os.ReadFile(marker)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Count(string(data), "load\n"); got != 1 {
+				t.Errorf("started %d blocked queries, want 1", got)
+			}
+		})
 	}
 }
