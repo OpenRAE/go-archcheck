@@ -28,7 +28,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -188,13 +187,13 @@ func checkChange(fsys fs.FS, opts options, head *model.Model) ([]finding.Finding
 	return record.CheckChange(base, head, baseNames(listing), headNames, opts.model)
 }
 
-// baseNames returns the record file names in a listing with one path on each
-// line. Blank lines and paths that are not Markdown files do not count.
+// baseNames returns the record file names in the whole listing with one path
+// on each line and no line length limit. Blank lines and paths that are not
+// Markdown files do not count.
 func baseNames(listing []byte) []string {
 	var names []string
-	scanner := bufio.NewScanner(bytes.NewReader(listing))
-	for scanner.Scan() {
-		name := path.Base(strings.TrimSpace(scanner.Text()))
+	for line := range bytes.SplitSeq(listing, []byte("\n")) {
+		name := path.Base(strings.TrimSpace(string(line)))
 		if strings.HasSuffix(name, ".md") && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
