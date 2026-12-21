@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/OpenRAE/go-archcheck/internal/finding"
-	"github.com/OpenRAE/go-archcheck/internal/model"
+	"github.com/autarchy-ai/starchart/internal/finding"
+	"github.com/autarchy-ai/starchart/internal/model"
 )
 
 // testModel is a model with three layers, two components, test support and

@@ -12,7 +12,7 @@ linters:
     # Each disabled linter conflicts with the Google Go style guide or with a
     # published contract, or an enabled check already covers it.
     - cyclop # gocognit carries the complexity limit, as SonarCloud does.
-    - depguard # archcheck checks every import against architecture/model.yaml.
+    - depguard # starchart checks every import against architecture/model.yaml.
     - err113 # Google style permits fmt.Errorf; callers test sentinel errors where they need to.
     - exhaustruct # Google style relies on zero values.
     - funcorder # Not a Google style rule.
@@ -116,7 +116,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/OpenRAE/go-archcheck
+        - github.com/autarchy-ai/starchart
 
 issues:
   max-issues-per-linter: 0

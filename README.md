@@ -1,26 +1,33 @@
-# go-archcheck
+# Starchart
 
-`archcheck` checks a Go module against its architecture model.
-The model defines layers, components, permitted dependencies, and rules for imports and symbols.
-The checker can also require a design record for each structural change to the model.
+Starchart checks whether a Go module follows its architecture.
+For example, you can let a service use a database adapter and keep the database driver out of the service.
 
-## Install and run
+Define the layers, package owners and permitted dependencies in [one YAML model](architecture/model.yaml).
+When an import breaks a rule, Starchart reports the source location, the rule and a suggested fix.
+In CI, you can also require a design record when a change alters the model structure.
 
-See the [installation steps](docs/check-module.md#install) and the [steps to check your module](docs/check-module.md#run-the-check).
+## Try it
 
-## Documentation
+From the root of this checkout, run Starchart on its own code with Go 1.27 or later.
 
-- [Learn to check a small Go module](docs/tutorial.md)
-- [Check an existing Go module](docs/check-module.md)
-- [Model, checks, records, and command reference](docs/model.md)
-- [Reasons for the checker design](docs/decisions/README.md)
-- [The model of this repository](architecture/model.yaml)
-- [LilRÆ](https://github.com/openrae/lilrae)
+```sh
+GOWORK=off go run ./cmd/starchart
+```
 
-## Contribute
+A successful check prints `starchart: no findings`.
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md) and the [code of conduct](CODE_OF_CONDUCT.md).
+- [Try a small example and see a violation](docs/tutorial.md)
+- [Install Starchart and check your module](docs/check-module.md)
+- [Look up the model, flags and exit codes](docs/model.md)
+- [Read the design decisions](docs/decisions/README.md)
 
-## License
+## Origins and license
 
-[MIT](LICENSE)
+Starchart continues the work of [OpenRÆ](https://github.com/OpenRAE) on `go-archcheck`.
+The [original implementation](https://github.com/autarchy-ai/starchart/commit/b84383c9c7b67ae1b2f130954814e0bfed389124) combined the layer checks from [OpenRÆ](https://github.com/OpenRAE/sdl) with the package loader and component checks from [environment packs](https://github.com/OpenRAE/env-packs).
+
+Starchart remains available under the [MIT license](LICENSE).
+Copyright © 2026 Brad Edwards and OpenRÆ Contributors.
+
+[Contribute](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
