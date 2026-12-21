@@ -1,12 +1,12 @@
 # A structural change since the base model needs a new design record.
-exitcode 1 archcheck -code=false -base-model base/model.yaml -base-designs base/designs.txt
+exitcode 1 starchart -code=false -base-model base/model.yaml -base-designs base/designs.txt
 stderr 'adds no design record'
-stderr '^archcheck: 1 finding$'
+stderr '^starchart: 1 finding$'
 
 # A new record in the same change meets the rule.
 cp base/0002-move.md architecture/designs/0002-move.md
-exec archcheck -code=false -base-model base/model.yaml -base-designs base/designs.txt
-stdout '^archcheck: no findings$'
+exec starchart -code=false -base-model base/model.yaml -base-designs base/designs.txt
+stdout '^starchart: no findings$'
 
 -- go.mod --
 module example.com/m
