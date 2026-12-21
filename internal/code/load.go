@@ -256,13 +256,24 @@ func load(dir string, env []string, patterns []string, mode packages.LoadMode) (
 
 // packageErrors joins the errors of the packages and of their imports. It
 // reports maxLoadErrors of them, and then the number of the others. The go
-// command reports a pattern that matches no package as an error of a
-// package with no files, which is not an error here.
+// command reports a pattern that matches no package or a package whose files
+// are all excluded as an error of a package with no files. These are not errors
+// here, unless an excluded package is imported: excluded files stay unread,
+// but an import of a package with no files is invalid.
 func packageErrors(roots []*packages.Package) error {
+	imported := make(map[*packages.Package]bool)
+	packages.Visit(roots, func(p *packages.Package) bool {
+		for _, dep := range p.Imports {
+			imported[dep] = true
+		}
+		return true
+	}, nil)
 	var errs []error
 	packages.Visit(roots, nil, func(p *packages.Package) {
 		for _, e := range p.Errors {
-			if len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 && strings.Contains(e.Msg, "matched no packages") {
+			if len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 &&
+				(strings.Contains(e.Msg, "matched no packages") ||
+					!imported[p] && e.Kind == packages.ListError && strings.HasPrefix(e.Msg, "build constraints exclude all Go files in ")) {
 				continue
 			}
 			errs = append(errs, e)

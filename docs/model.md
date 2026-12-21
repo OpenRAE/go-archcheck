@@ -73,6 +73,10 @@ Each excluded file can cause a maximum of one more load. The checker includes on
 The checker reports files and directories that it cannot read.
 Examples include a file with the `ignore` build tag and a file that needs cgo on a different port.
 
+If all files of a package are excluded, the checker still checks the other packages.
+It reports the excluded files as `unread-path` findings.
+Syntax, type and import errors still stop the load.
+
 ## Design records
 
 Design records are Markdown files. The default directory is `architecture/designs`.
