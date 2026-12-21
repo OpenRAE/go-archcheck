@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/OpenRAE/go-archcheck/internal/record"
+	"github.com/autarchy-ai/starchart/internal/record"
 )
 
 const (
@@ -30,7 +30,7 @@ const (
 	maxDesign = 9999
 	// referenceExists is the GitHub message for a reference that exists.
 	referenceExists = "Reference already exists"
-	reserveUsage    = "usage: archcheck reserve -repo owner/name -issue N [-designs dir]"
+	reserveUsage    = "usage: starchart reserve -repo owner/name -issue N [-designs dir]"
 )
 
 var (
@@ -43,7 +43,7 @@ var (
 func runReserve(ctx context.Context, args []string, fsys fs.FS, env environment, stdout, stderr io.Writer) int {
 	var repo, designs string
 	var issue int
-	flags := flag.NewFlagSet("archcheck reserve", flag.ContinueOnError)
+	flags := flag.NewFlagSet("starchart reserve", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&repo, "repo", "", "the GitHub repository, as owner/name")
 	flags.IntVar(&issue, "issue", 0, "the issue of the design record")
@@ -57,11 +57,11 @@ func runReserve(ctx context.Context, args []string, fsys fs.FS, env environment,
 	}
 	number, err := reserveFor(ctx, fsys, designs, env, repo, issue)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "archcheck: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "starchart: %v\n", err)
 		return 1
 	}
 	if _, err := fmt.Fprintf(stdout, "%04d\n", number); err != nil {
-		_, _ = fmt.Fprintf(stderr, "archcheck: %s is reserved, but the number was not written: %v\n", record.ReservationTag(number), err)
+		_, _ = fmt.Fprintf(stderr, "starchart: %s is reserved, but the number was not written: %v\n", record.ReservationTag(number), err)
 		return 1
 	}
 	return 0

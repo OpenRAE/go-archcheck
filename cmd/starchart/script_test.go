@@ -10,13 +10,13 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 )
 
-// TestMain lets the scripts run the archcheck command from the test binary.
+// TestMain lets the scripts run the starchart command from the test binary.
 func TestMain(m *testing.M) {
-	testscript.Main(m, map[string]func(){"archcheck": main})
+	testscript.Main(m, map[string]func(){"starchart": main})
 }
 
 // TestScripts runs the command contract tests in testdata/script. Each
-// script writes a module and runs archcheck on it, so the packages loader
+// script writes a module and runs starchart on it, so the packages loader
 // runs the go command offline with the build cache of the test.
 func TestScripts(t *testing.T) {
 	cache := os.Getenv("GOCACHE")

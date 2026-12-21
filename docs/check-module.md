@@ -1,6 +1,6 @@
 # Check an existing Go module
 
-Use `archcheck` to compare the Go packages in your module with its architecture model.
+Use `starchart` to compare the Go packages in your module with its architecture model.
 
 ## Install
 
@@ -9,31 +9,28 @@ Install Go 1.27 or a later compatible version.
 Add the Go binary directory to `PATH` if necessary. Use the directory that `go env GOBIN` prints.
 If it prints an empty line, use the `bin` directory under the first path that `go env GOPATH` prints.
 
-### Install a release
-
-For a release with the `github.com/OpenRAE/go-archcheck` module path, replace `VERSION` with its [release tag](https://github.com/OpenRAE/go-archcheck/releases).
-
-```sh
-go install github.com/OpenRAE/go-archcheck/cmd/archcheck@VERSION
-```
-
-For basic checks with release `v1.0.0`, use its earlier module path.
-
-```sh
-go install github.com/OpenRAE/go-rae-archcheck/cmd/archcheck@v1.0.0
-```
-
-For reservation commands, use a release with reservation support or [install from a reviewed checkout](#install-from-a-source-checkout).
-
 ### Install from a source checkout
 
-For a revision without a release, select a reviewed revision in a [go-archcheck checkout](https://github.com/OpenRAE/go-archcheck).
+Select a [Starchart checkout](https://github.com/autarchy-ai/starchart) that contains `cmd/starchart`.
 Open a shell at the root of that checkout.
 Install the command with Go workspace mode disabled.
 
 ```sh
-GOWORK=off go install ./cmd/archcheck
+GOWORK=off go install ./cmd/starchart
 ```
+
+### Install a release
+
+Use a [release](https://github.com/autarchy-ai/starchart/releases) that contains `cmd/starchart`.
+Replace `VERSION` with its tag.
+
+```sh
+go install github.com/autarchy-ai/starchart/cmd/starchart@VERSION
+```
+
+Releases v1.0.0 and v1.1.0 use the old command name `archcheck`.
+To migrate, install Starchart and change the command name and output prefix in your scripts.
+Keep your existing model, flags and design records.
 
 ## Set up the model
 
@@ -52,7 +49,7 @@ Use [the model reference](model.md#contents) to describe permitted dependencies 
 Run the checker from the target module root.
 
 ```sh
-archcheck
+starchart
 ```
 
 This check needs no GitHub token. Go can need access to the module's dependencies when it loads packages.
@@ -61,14 +58,14 @@ If the checker reports a finding, use its location and fix message to identify t
 To check only the model and design records, use this command.
 
 ```sh
-archcheck -code=false
+starchart -code=false
 ```
 
 See the [command reference](model.md#command) for other paths, base revision inputs, and exit statuses.
 
 ## Reserve a design number
 
-Use `archcheck reserve` when a design record needs a number reserved in GitHub.
+Use `starchart reserve` when a design record needs a number reserved in GitHub.
 Set `GH_TOKEN` in the command environment before you run it.
 The token needs write access to the contents of the target GitHub repository.
 
@@ -76,7 +73,7 @@ Run the command from the target module root.
 Replace `owner/name` with your GitHub repository and `12` with the issue number.
 
 ```sh
-archcheck reserve -repo owner/name -issue 12
+starchart reserve -repo owner/name -issue 12
 ```
 
 The command prints the reserved number as four digits. Use it in the [design record file name](model.md#design-records).
@@ -106,5 +103,5 @@ git for-each-ref --format='%(refname)%09%(objecttype)%09%(contents:subject)' ref
 Run the checker with that file. This command needs no GitHub token.
 
 ```sh
-archcheck -reservations reservations.txt
+starchart -reservations reservations.txt
 ```

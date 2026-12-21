@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/OpenRAE/go-archcheck/internal/finding"
-	"github.com/OpenRAE/go-archcheck/internal/model"
+	"github.com/autarchy-ai/starchart/internal/finding"
+	"github.com/autarchy-ai/starchart/internal/model"
 )
 
 // TestRegressionLoadReadsFilesOfOtherPorts checks that Load reads the Go files

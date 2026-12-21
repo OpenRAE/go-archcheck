@@ -1,19 +1,16 @@
-# Code that breaks a rule fails with the finding, its fix and the count.
-exitcode 1 archcheck
-! stdout .
-stderr '^internal/core/core.go:6: no-env: use of os.Getenv breaks the rule'
-stderr '^\tfix: Pass the value in.$'
-stderr '^archcheck: 1 finding$'
+# -model and -designs name other paths for the model and the records.
+exec starchart -model arch/model.yaml -designs arch/designs
+stdout '^starchart: no findings$'
 
-# Without the code check, the same module has no findings.
-exec archcheck -code=false
-stdout '^archcheck: no findings$'
+# The default paths do not exist in this module.
+exitcode 1 starchart
+stderr 'read the model'
 
 -- go.mod --
 module example.com/m
 
 go 1.27
--- architecture/model.yaml --
+-- arch/model.yaml --
 version: 1
 module: example.com/m
 system:
@@ -44,7 +41,7 @@ rules:
       test_files: false
     forbid_symbols: [os.Getenv]
     fix: Pass the value in.
--- architecture/designs/0001-start.md --
+-- arch/designs/0001-start.md --
 ---
 design: 1
 issue: 1
@@ -53,7 +50,5 @@ title: Start
 -- internal/core/core.go --
 package core
 
-import "os"
-
-// Name returns the name from the environment.
-func Name() string { return os.Getenv("NAME") }
+// Name returns the name of the core.
+func Name() string { return "core" }

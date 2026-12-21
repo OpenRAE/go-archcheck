@@ -54,7 +54,7 @@ func TestRunNoFindings(t *testing.T) {
 		"architecture/designs/notes/README.md": {Data: []byte("not a record")},
 	}
 	status, stdout, stderr := runCommand(t, []string{"-code=false"}, fsys)
-	if status != 0 || stdout != "archcheck: no findings\n" || stderr != "" {
+	if status != 0 || stdout != "starchart: no findings\n" || stderr != "" {
 		t.Errorf("run() = %d, %q, %q, want 0 and no findings", status, stdout, stderr)
 	}
 }
@@ -68,7 +68,7 @@ func TestRunFindings(t *testing.T) {
 	if status != 1 {
 		t.Errorf("run() status = %d, want 1", status)
 	}
-	for _, want := range []string{`the value at "/version" breaks the schema`, "the file name is not NNNN-slug.md", "archcheck: 2 findings"} {
+	for _, want := range []string{`the value at "/version" breaks the schema`, "the file name is not NNNN-slug.md", "starchart: 2 findings"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr = %q, want it to contain %q", stderr, want)
 		}
@@ -84,8 +84,8 @@ func TestRunErrors(t *testing.T) {
 		stderr string
 	}{
 		{name: "unknown flag", args: []string{"-unknown"}, status: 2, stderr: "flag provided but not defined"},
-		{name: "argument", args: []string{"extra"}, status: 2, stderr: "usage: archcheck"},
-		{name: "base model alone", args: []string{"-base-model", "x"}, status: 2, stderr: "usage: archcheck"},
+		{name: "argument", args: []string{"extra"}, status: 2, stderr: "usage: starchart"},
+		{name: "base model alone", args: []string{"-base-model", "x"}, status: 2, stderr: "usage: starchart"},
 		{name: "missing model", fsys: fstest.MapFS{}, status: 1, stderr: "read the model"},
 		{name: "bad model", fsys: fstest.MapFS{"architecture/model.yaml": {Data: []byte("version: [1\n")}}, status: 1, stderr: "decode the model"},
 		{name: "unreadable designs", fsys: fstest.MapFS{
@@ -115,7 +115,7 @@ func TestRunBaseChange(t *testing.T) {
 	}
 	args := []string{"-code=false", "-base-model", baseModel, "-base-designs", baseList}
 	status, _, stderr := runCommand(t, args, fsys)
-	if status != 1 || !strings.Contains(stderr, "adds no design record") || !strings.Contains(stderr, "archcheck: 1 finding\n") {
+	if status != 1 || !strings.Contains(stderr, "adds no design record") || !strings.Contains(stderr, "starchart: 1 finding\n") {
 		t.Errorf("run() = %d, %q, want 1 and a design-record finding", status, stderr)
 	}
 	fsys["architecture/designs/0002-move.md"] = &fstest.MapFile{Data: []byte("---\ndesign: 2\nissue: 1\ntitle: Move\n---\n")}
@@ -164,7 +164,7 @@ func TestRunReservations(t *testing.T) {
 		{name: "empty", listing: "", status: 1, stderr: "design number 1 has no reservation tag design/0001"},
 		{name: "other issue", listing: "refs/tags/design/0001\ttag\tissue: 2\n", status: 1, stderr: "the reservation tag design/0001 names issue 2, but the front matter states issue 1"},
 		{name: "lightweight", listing: "refs/tags/design/0001\tcommit\tissue: 1\n", status: 1, stderr: "has no reservation tag"},
-		{name: "malformed", listing: "refs/tags/design/0001 tag\n", status: 1, stderr: "archcheck: " + list + ": line 1: want the reference name"},
+		{name: "malformed", listing: "refs/tags/design/0001 tag\n", status: 1, stderr: "starchart: " + list + ": line 1: want the reference name"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -188,7 +188,7 @@ func TestRunCode(t *testing.T) {
 	dir := "testdata/module"
 	var out, errOut bytes.Buffer
 	status := run(context.Background(), nil, os.DirFS(dir), dir, testEnv("http://unused.invalid"), &out, &errOut)
-	want := "internal/core/core.go:8: no-env: use of os.Getenv breaks the rule: Code does not read the environment.\n\tfix: Pass the value in.\narchcheck: 1 finding\n"
+	want := "internal/core/core.go:8: no-env: use of os.Getenv breaks the rule: Code does not read the environment.\n\tfix: Pass the value in.\nstarchart: 1 finding\n"
 	if status != 1 {
 		t.Errorf("run() status = %d, want 1", status)
 	}

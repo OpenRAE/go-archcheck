@@ -1,6 +1,6 @@
-# Contribute to go-archcheck
+# Contribute to Starchart
 
-go-archcheck holds the architecture of the projects that use it, so its behavior must stay exact and predictable.
+Starchart holds the architecture of the projects that use it, so its behavior must stay exact and predictable.
 Contributions are welcome when they keep the checker generic, tested and documented.
 
 ## Choose the route
@@ -32,10 +32,10 @@ To check only the changed documents, give their paths: `make prose PROSE_PATHS="
 - Write Go in the Google Go style. golangci-lint and the OpenRÆ `raesvet` analyzers enforce it.
 - Keep statement coverage at or above 90% for each package.
 - Keep the mutation test efficacy and the mutant coverage at or above 90%. `make mutation` checks them with Gremlins.
-- Test the command contract with the testscript files in `cmd/archcheck/testdata/script`, and give each new parser a fuzz target.
+- Test the command contract with the testscript files in `cmd/starchart/testdata/script`, and give each new parser a fuzz target.
 - Name a regression test `TestRegression...` in a `*_regression_test.go` file. It must fail on the base revision.
 - Add a design record in `architecture/designs` for each structural change of `architecture/model.yaml`.
-- Reserve the number of each new design record with `archcheck reserve`. `make arch` fails on a record without its tag.
+- Reserve the number of each new design record with `starchart reserve`. `make arch` fails on a record without its tag.
 - Use a standard or widely used library before custom code, and record the reason for custom code.
 - Write documentation in ASD-STE100 Simplified Technical English. `make prose` checks it with Vale and with the ste-cli checks of [doc-tools](https://github.com/OpenRAE/doc-tools).
   The `Makefile` pins the doc-tools release and its SHA-256. A passing check does not prove full ASD-STE100 conformance.
@@ -65,7 +65,7 @@ Decision record [0010](docs/decisions/0010-sync-pull-requests-merge-commit.md) s
 
 ## Upstream jobs
 
-These checks run only in `OpenRAE/go-archcheck`, because they need its secrets or its maintainer:
+These checks run only in `autarchy-ai/starchart`, because they need its secrets or its maintainer:
 
 - The `SonarCloud` job analyzes the code and waits for the quality gate.
 - The `GitGuardian Security Checks` job scans the commits of each pull request for secrets.

@@ -14,7 +14,7 @@ HEADING = re.compile(r"^## (.+)$", re.MULTILINE)
 # Each pair is the base branch and the head branch of a sync in this repository.
 BRANCH_SYNCS = {
     ("main", "dev"),
-    ("main", "release-please--branches--main--components--go-archcheck"),
+    ("main", "release-please--branches--main--components--starchart"),
     ("dev", "sync/main-to-dev"),
 }
 

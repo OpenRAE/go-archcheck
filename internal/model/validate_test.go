@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/OpenRAE/go-archcheck/internal/finding"
+	"github.com/autarchy-ai/starchart/internal/finding"
 )
 
 func TestValidateValidModel(t *testing.T) {
