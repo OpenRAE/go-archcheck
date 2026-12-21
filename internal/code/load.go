@@ -286,9 +286,7 @@ func packageErrors(roots []*packages.Package) error {
 			errs = append(errs, errors.New(p.Module.Replace.Error.Err))
 		}
 		for _, e := range p.Errors {
-			if len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 &&
-				(strings.Contains(e.Msg, "matched no packages") ||
-					!imported[p] && e.Kind == packages.ListError && strings.HasPrefix(e.Msg, "build constraints exclude all Go files in ")) {
+			if emptyPackageError(p, e, imported[p]) {
 				continue
 			}
 			errs = append(errs, e)
@@ -298,6 +296,13 @@ func packageErrors(roots []*packages.Package) error {
 		errs = append(errs[:maxLoadErrors], fmt.Errorf("and %d more errors", len(errs)-maxLoadErrors))
 	}
 	return errors.Join(errs...)
+}
+
+// emptyPackageError identifies errors for empty packages that can stay unread.
+func emptyPackageError(p *packages.Package, e packages.Error, imported bool) bool {
+	return len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 &&
+		(strings.Contains(e.Msg, "matched no packages") ||
+			!imported && e.Kind == packages.ListError && strings.HasPrefix(e.Msg, "build constraints exclude all Go files in "))
 }
 
 // modulePaths maps the import path of each package in the import graph of the

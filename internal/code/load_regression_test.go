@@ -38,7 +38,7 @@ func checkExcludedCgoFindings(t *testing.T, name string) {
 		"internal/core/host/host_windows.go": "package host\n\nimport \"os\"\n\nvar _ = os.Getenv(\"B\")\n",
 		name:                                 "package " + filepath.Base(filepath.Dir(name)) + "\n\nimport \"C\"\n",
 	})
-	g, err := Load(dir)
+	g, err := Load(t.Context(), dir)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -111,7 +111,7 @@ func checkExcludedCgoErrors(t *testing.T, target string) {
 				"cgo/c_windows.go": "package cgo\n\nimport \"C\"\n",
 				name:               tc.source,
 			})
-			_, err := Load(dir)
+			_, err := Load(t.Context(), dir)
 			if err == nil || !strings.Contains(err.Error(), filepath.Base(name)) || !strings.Contains(err.Error(), tc.message) {
 				t.Fatalf("Load() error = %v, want %s error for %s", err, tc.name, name)
 			}
@@ -144,7 +144,7 @@ func TestLoadImportedExcludedCgo(t *testing.T) {
 			})
 			// An excluded dependency makes the consumer invalid. Its import
 			// error must remain visible, even for a blank import.
-			_, err := Load(dir)
+			_, err := Load(t.Context(), dir)
 			if err == nil || !strings.Contains(err.Error(), "build constraints exclude all Go files") {
 				t.Fatalf("Load() error = %v, want an error for the excluded dependency", err)
 			}
@@ -292,7 +292,7 @@ func TestRegressionLoadUsesPhysicalPositions(t *testing.T) {
 		"internal/core/directive.go": "package core\n//line generated.go:400\nimport \"os\"\nvar _ = os.Getenv(\"A\")\n",
 		"internal/core/plain.go":     "package core\n\nimport \"os\"\nvar _ = os.Getenv(\"A\")\n",
 	})
-	g, err := Load(dir)
+	g, err := Load(t.Context(), dir)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
