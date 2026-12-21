@@ -160,23 +160,40 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 // TestMain also supplies a local package driver for cancellation tests.
 func TestMain(m *testing.M) {
 	if marker := os.Getenv("STARCHART_LOAD_MARKER"); marker != "" {
-		var req packages.DriverRequest
-		if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+		if err := runCancellationDriver(marker); err != nil {
 			os.Exit(1)
 		}
-		if os.Getenv("STARCHART_LOAD_PHASE") != "syntax" || req.Mode&packages.NeedSyntax != 0 {
-			f, err := os.OpenFile(marker, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-			if err != nil {
-				os.Exit(1)
-			}
-			_, _ = f.WriteString("load\n")
-			_ = f.Close()
-			time.Sleep(10 * time.Second)
-		}
-		_ = json.NewEncoder(os.Stdout).Encode(packages.DriverResponse{Compiler: "gc", Arch: runtime.GOARCH})
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+// runCancellationDriver records a blocked query inside the marker directory.
+func runCancellationDriver(marker string) error {
+	var req packages.DriverRequest
+	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+		return err
+	}
+	if os.Getenv("STARCHART_LOAD_PHASE") != "syntax" || req.Mode&packages.NeedSyntax != 0 {
+		if err := recordBlockedQuery(marker); err != nil {
+			return err
+		}
+		time.Sleep(10 * time.Second)
+	}
+	return json.NewEncoder(os.Stdout).Encode(packages.DriverResponse{Compiler: "gc", Arch: runtime.GOARCH})
+}
+
+func recordBlockedQuery(marker string) error {
+	root, err := os.OpenRoot(filepath.Dir(marker))
+	if err != nil {
+		return err
+	}
+	f, err := root.OpenFile(filepath.Base(marker), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return errors.Join(err, root.Close())
+	}
+	_, err = f.WriteString("load\n")
+	return errors.Join(err, f.Close(), root.Close())
 }
 
 // TestRegressionLoadCanceledAfterStart cancels actual driver queries, including
@@ -188,58 +205,80 @@ func TestRegressionLoadCanceledAfterStart(t *testing.T) {
 	}
 	for _, phase := range []string{"dependencies", "syntax", "ports"} {
 		t.Run(phase, func(t *testing.T) {
-			dir := t.TempDir()
-			writeFiles(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27.0\n"})
-			marker := filepath.Join(dir, "started")
-			t.Setenv("GOPACKAGESDRIVER", exe)
-			t.Setenv("STARCHART_LOAD_MARKER", marker)
-			t.Setenv("STARCHART_LOAD_PHASE", phase)
-			old := runtime.GOMAXPROCS(1)
-			t.Cleanup(func() { runtime.GOMAXPROCS(old) })
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			done := make(chan error, 1)
-			go func() {
-				if phase == "ports" {
-					_, err := includedFiles(ctx, dir, ports(), []string{"p.go"})
-					done <- err
-					return
-				}
-				_, err := Load(ctx, dir)
-				done <- err
-			}()
-			deadline := time.NewTimer(5 * time.Second)
-			defer deadline.Stop()
-			tick := time.NewTicker(10 * time.Millisecond)
-			defer tick.Stop()
-			for {
-				if data, err := os.ReadFile(marker); err == nil && strings.Contains(string(data), "load\n") {
-					break
-				}
-				select {
-				case err := <-done:
-					t.Fatalf("load returned before the driver started: %v", err)
-				case <-deadline.C:
-					t.Fatal("package driver did not start")
-				case <-tick.C:
-				}
-			}
-			cancel()
-			select {
-			case err := <-done:
-				if !errors.Is(err, context.Canceled) {
-					t.Errorf("load error = %v, want context.Canceled", err)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("load did not stop after cancellation")
-			}
-			data, err := os.ReadFile(marker)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := strings.Count(string(data), "load\n"); got != 1 {
-				t.Errorf("started %d blocked queries, want 1", got)
-			}
+			checkLoadCanceledAfterStart(t, exe, phase)
 		})
+	}
+}
+
+func checkLoadCanceledAfterStart(t *testing.T, exe, phase string) {
+	t.Helper()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27.0\n"})
+	root, openErr := os.OpenRoot(dir)
+	if openErr != nil {
+		t.Fatal(openErr)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Setenv("GOPACKAGESDRIVER", exe)
+	t.Setenv("STARCHART_LOAD_MARKER", filepath.Join(dir, "started"))
+	t.Setenv("STARCHART_LOAD_PHASE", phase)
+	old := runtime.GOMAXPROCS(1)
+	t.Cleanup(func() { runtime.GOMAXPROCS(old) })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		if phase == "ports" {
+			_, err := includedFiles(ctx, dir, ports(), []string{"p.go"})
+			done <- err
+			return
+		}
+		_, err := Load(ctx, dir)
+		done <- err
+	}()
+	waitForBlockedQuery(t, root, done)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("load error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("load did not stop after cancellation")
+	}
+	data, err := root.ReadFile("started")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(data), "load\n"); got != 1 {
+		t.Errorf("started %d blocked queries, want 1", got)
+	}
+}
+
+func waitForBlockedQuery(t *testing.T, root *os.Root, done <-chan error) {
+	t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		data, err := root.ReadFile("started")
+		if err == nil && strings.Contains(string(data), "load\n") {
+			return
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("load returned before the driver started: %v", err)
+		case <-deadline.C:
+			t.Fatal("package driver did not start")
+		case <-tick.C:
+		}
 	}
 }

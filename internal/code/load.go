@@ -103,17 +103,26 @@ func Load(ctx context.Context, dir string) (Graph, error) {
 	if err = b.add(ctx, nil, []string{"./..."}); err != nil {
 		return Graph{}, err
 	}
-	fsys := os.DirFS(root)
-	missed := unread(fsys, ".", b.read)
-	ps := ports()
-	included, err := includedFiles(ctx, root, ps, missed)
+	missed, err := b.addOtherPorts(ctx)
 	if err != nil {
 		return Graph{}, err
+	}
+	return b.graph(modPath, missed), nil
+}
+
+// addOtherPorts loads files excluded by the host and returns the unread paths.
+func (b *graphBuilder) addOtherPorts(ctx context.Context) ([]string, error) {
+	fsys := os.DirFS(b.root)
+	missed := unread(fsys, ".", b.read)
+	ps := ports()
+	included, err := includedFiles(ctx, b.root, ps, missed)
+	if err != nil {
+		return nil, err
 	}
 	tried := make(map[string]bool)
 	for i, p := range ps {
 		if err := ctx.Err(); err != nil {
-			return Graph{}, err
+			return nil, err
 		}
 		matched := slices.DeleteFunc(slices.Clone(included[i]), func(name string) bool {
 			return tried[name] || !slices.Contains(missed, name)
@@ -122,7 +131,7 @@ func Load(ctx context.Context, dir string) (Graph, error) {
 			continue
 		}
 		if err := b.add(ctx, p.env(), dirPatterns(matched)); err != nil {
-			return Graph{}, fmt.Errorf("for %s/%s: %w", p.goos, p.goarch, err)
+			return nil, fmt.Errorf("for %s/%s: %w", p.goos, p.goarch, err)
 		}
 		for _, name := range matched {
 			tried[name] = true
@@ -130,9 +139,9 @@ func Load(ctx context.Context, dir string) (Graph, error) {
 		missed = unread(fsys, ".", b.read)
 	}
 	if err := ctx.Err(); err != nil {
-		return Graph{}, err
+		return nil, err
 	}
-	return b.graph(modPath, missed), nil
+	return missed, nil
 }
 
 // A port is a target operating system and architecture of the go command.

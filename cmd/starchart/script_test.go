@@ -17,7 +17,12 @@ import (
 // for the cancellation regression test.
 func TestMain(m *testing.M) {
 	if marker := os.Getenv("STARCHART_LOAD_MARKER"); marker != "" {
-		if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		root, err := os.OpenRoot(filepath.Dir(marker))
+		if err != nil {
+			os.Exit(1)
+		}
+		err = root.WriteFile(filepath.Base(marker), nil, 0o600)
+		if err = errors.Join(err, root.Close()); err != nil {
 			os.Exit(1)
 		}
 		time.Sleep(10 * time.Second)
