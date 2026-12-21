@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -218,5 +219,31 @@ func writeFile(t *testing.T, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
 		t.Fatalf("write %s: %v", name, err)
+	}
+}
+
+func TestCheckCanceledBeforeCode(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	fsys := fstest.MapFS{
+		"architecture/model.yaml":            {Data: []byte(fixtureModel)},
+		"architecture/designs/0001-start.md": {Data: []byte(fixtureRecord)},
+	}
+	opts := options{model: "architecture/model.yaml", designs: "architecture/designs", code: true}
+	got, err := check(ctx, opts, fsys, t.TempDir())
+	if !errors.Is(err, context.Canceled) || got != nil {
+		t.Errorf("check() = %v, %v, want nil, context.Canceled", got, err)
+	}
+}
+
+func TestRunCodeLoadError(t *testing.T) {
+	fsys := fstest.MapFS{
+		"architecture/model.yaml":            {Data: []byte(fixtureModel)},
+		"architecture/designs/0001-start.md": {Data: []byte(fixtureRecord)},
+	}
+	var out, errOut bytes.Buffer
+	status := run(t.Context(), nil, fsys, t.TempDir(), testEnv("http://unused.invalid"), &out, &errOut)
+	if status != 1 || out.Len() != 0 || !strings.Contains(errOut.String(), "read the go.mod file") {
+		t.Errorf("run() = %d, %q, %q, want a module load error", status, out.String(), errOut.String())
 	}
 }

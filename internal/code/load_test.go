@@ -407,3 +407,75 @@ func waitForBlockedQuery(t *testing.T, root *os.Root, done <-chan error) {
 		}
 	}
 }
+
+// Cancellation must win over filesystem and package errors at every entry point.
+func TestLoadPreCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	dir := filepath.Join(t.TempDir(), "missing")
+	tests := []struct {
+		name string
+		run  func() error
+	}{
+		{"graph", func() error { _, err := LoadContext(ctx, dir); return err }},
+		{"included files", func() error { _, err := includedFiles(ctx, dir, ports(), []string{"p.go"}); return err }},
+		{"port", func() error {
+			_, err := (port{goos: "linux", goarch: "amd64"}).includes(ctx, dir, []string{"p.go"})
+			return err
+		}},
+		{"packages", func() error { _, err := load(ctx, dir, nil, []string{"./..."}, packages.NeedName); return err }},
+		{"builder", func() error { b := graphBuilder{root: dir}; return b.add(ctx, nil, []string{"./..."}) }},
+		{"other ports", func() error { b := graphBuilder{root: dir}; _, err := b.addOtherPorts(ctx); return err }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.run(); !errors.Is(err, context.Canceled) {
+				t.Errorf("error = %v, want context.Canceled", err)
+			}
+		})
+	}
+}
+
+// checkpointContext cancels at a selected synchronous cancellation checkpoint.
+// These tests have no package queries, so Err is called only by the target loop.
+type checkpointContext struct {
+	remaining int
+	done      chan struct{}
+}
+
+func (*checkpointContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c *checkpointContext) Done() <-chan struct{}     { return c.done }
+func (*checkpointContext) Value(any) any               { return nil }
+
+func (c *checkpointContext) Err() error {
+	if c.remaining > 0 {
+		c.remaining--
+		if c.remaining == 0 {
+			close(c.done)
+		}
+	}
+	if c.remaining <= 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestOtherPortsCancellationCheckpoints(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		checkpoint int
+	}{
+		{"before first target", 2},
+		{"between targets", 3},
+		{"after last target", len(ports()) + 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := &checkpointContext{remaining: tc.checkpoint, done: make(chan struct{})}
+			b := graphBuilder{root: t.TempDir(), read: make(map[string]bool)}
+			got, err := b.addOtherPorts(ctx)
+			if !errors.Is(err, context.Canceled) || got != nil {
+				t.Errorf("addOtherPorts() = %v, %v, want nil, context.Canceled", got, err)
+			}
+		})
+	}
+}

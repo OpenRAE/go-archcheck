@@ -309,7 +309,7 @@ func modulePath(dir string) (string, error) {
 // load loads the packages of the module in dir that match the patterns, with
 // their test variants. A nil env is the environment of the process. It fails
 // when a package has an error.
-func load(ctx context.Context, dir string, env []string, patterns []string, mode packages.LoadMode) ([]*packages.Package, error) {
+func load(ctx context.Context, dir string, env, patterns []string, mode packages.LoadMode) ([]*packages.Package, error) {
 	if err := contextError(ctx); err != nil {
 		return nil, err
 	}
