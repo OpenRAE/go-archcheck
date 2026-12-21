@@ -44,13 +44,26 @@ func checkExcludedCgoFindings(t *testing.T, name string) {
 	if diff := cmp.Diff([]string{name}, g.Unread); diff != "" {
 		t.Errorf("Unread mismatch (-want +got):\n%s", diff)
 	}
-	m := testModel()
-	m.Components = nil
-	got := Check(m, "model.yaml", g)
-	if len(got) != 3 || !hasFinding(got, name, finding.UnreadPath, "cannot read this path") ||
-		!hasFinding(got, "internal/core/host/host.go:5", "no-env", "use of os.Getenv") ||
-		!hasFinding(got, "internal/core/host/host_windows.go:5", "no-env", "use of os.Getenv") {
-		t.Errorf("Check() = %v, want unread-path and host and Windows no-env findings", got)
+	m := &model.Model{
+		Version: 1,
+		Module:  "example.com/shop",
+		Layers:  []model.Layer{{ID: "core", Directory: "internal/core"}},
+		Rules: []model.Rule{{
+			ID: "no-env", Description: "No environment.", Fix: "Pass values.",
+			Scope: model.Scope{Layers: []string{"core"}}, ForbidSymbols: []string{"os.Getenv"},
+		}},
+	}
+	want := map[string][]string{
+		finding.UnreadPath: {name},
+		"no-env":           {"internal/core/host/host.go:5", "internal/core/host/host_windows.go:5"},
+	}
+	findings := Check(m, "model.yaml", g)
+	got := make(map[string][]string)
+	for _, f := range findings {
+		got[f.Rule] = append(got[f.Rule], f.Location)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("findings mismatch (-want +got):\n%s", diff)
 	}
 	// Exercise an explicit port load as well: file selection can skip
 	// the empty package before Load reaches this step.
@@ -58,8 +71,8 @@ func checkExcludedCgoFindings(t *testing.T, name string) {
 	if err := b.add(port{goos: "windows", goarch: "amd64"}.env(), dirPatterns([]string{"internal/core/host/host.go", name})); err != nil {
 		t.Fatalf("add() error = %v", err)
 	}
-	got = Check(m, "model.yaml", b.graph(m.Module, unread(os.DirFS(dir), ".", b.read)))
-	if diff := cmp.Diff(Check(m, "model.yaml", g), got); diff != "" {
+	portFindings := Check(m, "model.yaml", b.graph(m.Module, unread(os.DirFS(dir), ".", b.read)))
+	if diff := cmp.Diff(findings, portFindings); diff != "" {
 		t.Errorf("port findings mismatch (-want +got):\n%s", diff)
 	}
 }
