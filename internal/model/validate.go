@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/mod/module"
 
-	"github.com/OpenRAE/go-archcheck/internal/finding"
+	"github.com/autarchy-ai/starchart/internal/finding"
 )
 
 // Validate returns the defects of a model that meets the schema. It checks

@@ -88,7 +88,7 @@ See [Reserve a design number](check-module.md#reserve-a-design-number) for the s
 
 ## Design-number reservations
 
-`archcheck reserve` creates an annotated GitHub tag `design/NNNN` with the message `issue: N`.
+`starchart reserve` creates an annotated GitHub tag `design/NNNN` with the message `issue: N`.
 The tag points to the commit that was at the tip of the default branch when the command read it.
 
 The command starts with one more than the largest number in the local design record names and existing reservation tags.
@@ -113,8 +113,8 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 ## Command
 
 ```sh
-archcheck [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
-archcheck reserve -repo owner/name -issue N [-designs dir]
+starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
+starchart reserve -repo owner/name -issue N [-designs dir]
 ```
 
 Both forms use the module root as the working directory.
@@ -133,6 +133,6 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 
 | Exit status | Check | Reserve |
 | --- | --- | --- |
-| `0` | No findings. The checker prints `archcheck: no findings` to standard output. | The command prints the reserved number to standard output. |
+| `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. |
 | `1` | Findings or an error on standard error. | An error. The command writes diagnostics to standard error. |
 | `2` | Usage error or a request for help. | Usage error or a request for help. |

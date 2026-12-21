@@ -1,10 +1,7 @@
-# A usage error prints the usage and fails.
-exitcode 2 archcheck extra
-stderr '^usage: archcheck'
-exitcode 2 archcheck -base-model base.yaml
-stderr '^usage: archcheck'
-exitcode 2 archcheck -unknown
-stderr 'flag provided but not defined: -unknown'
+# A module that meets its model has no findings, and the command succeeds.
+exitcode 0 starchart
+stdout '^starchart: no findings$'
+! stderr .
 
 -- go.mod --
 module example.com/m
