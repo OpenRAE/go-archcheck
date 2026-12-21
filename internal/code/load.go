@@ -24,7 +24,10 @@ import (
 )
 
 // maxLoadErrors bounds the package errors that Load reports.
-const maxLoadErrors = 10
+const (
+	maxLoadErrors = 10
+	goModFile     = "go.mod"
+)
 
 // A Graph is the Go code of one module, as the checks see it.
 type Graph struct {
@@ -291,11 +294,11 @@ func modulePath(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("open the module directory: %w", err)
 	}
-	content, err := root.ReadFile("go.mod")
+	content, err := root.ReadFile(goModFile)
 	if err = errors.Join(err, root.Close()); err != nil {
 		return "", fmt.Errorf("read the go.mod file: %w", err)
 	}
-	mod, err := modfile.Parse("go.mod", content, nil)
+	mod, err := modfile.Parse(goModFile, content, nil)
 	if err != nil {
 		return "", fmt.Errorf("parse the go.mod file: %w", err)
 	}
@@ -475,7 +478,7 @@ func unread(fsys fs.FS, dir string, read map[string]bool) []string {
 
 // isModule reports whether directory dir of fsys holds a go.mod file.
 func isModule(fsys fs.FS, dir string) bool {
-	_, err := fs.Stat(fsys, path.Join(dir, "go.mod"))
+	_, err := fs.Stat(fsys, path.Join(dir, goModFile))
 	return err == nil
 }
 
