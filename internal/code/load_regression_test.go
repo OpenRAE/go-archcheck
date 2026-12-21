@@ -23,39 +23,44 @@ func TestRegressionLoadKeepsFindingsWithExcludedCgo(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "0")
 	for _, name := range []string{"internal/core/host/c_windows.go", "internal/core/cgo/c_windows.go"} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			writeFiles(t, dir, map[string]string{
-				"go.mod":                             "module example.com/shop\n\ngo 1.27.0\n",
-				"internal/core/host/host.go":         "package host\n\nimport \"os\"\n\nvar _ = os.Getenv(\"A\")\n",
-				"internal/core/host/host_windows.go": "package host\n\nimport \"os\"\n\nvar _ = os.Getenv(\"B\")\n",
-				name:                                 "package " + filepath.Base(filepath.Dir(name)) + "\n\nimport \"C\"\n",
-			})
-			g, err := Load(dir)
-			if err != nil {
-				t.Fatalf("Load() error = %v", err)
-			}
-			if diff := cmp.Diff([]string{name}, g.Unread); diff != "" {
-				t.Errorf("Unread mismatch (-want +got):\n%s", diff)
-			}
-			m := testModel()
-			m.Components = nil
-			got := Check(m, "model.yaml", g)
-			if len(got) != 3 || !hasFinding(got, name, finding.UnreadPath, "cannot read this path") ||
-				!hasFinding(got, "internal/core/host/host.go:5", "no-env", "use of os.Getenv") ||
-				!hasFinding(got, "internal/core/host/host_windows.go:5", "no-env", "use of os.Getenv") {
-				t.Errorf("Check() = %v, want unread-path and host and Windows no-env findings", got)
-			}
-			// Exercise an explicit port load as well: file selection can skip
-			// the empty package before Load reaches this step.
-			b := graphBuilder{root: dir, byPath: make(map[string]*Package), read: make(map[string]bool)}
-			if err := b.add(port{goos: "windows", goarch: "amd64"}.env(), dirPatterns([]string{"internal/core/host/host.go", name})); err != nil {
-				t.Fatalf("add() error = %v", err)
-			}
-			got = Check(m, "model.yaml", b.graph(m.Module, unread(os.DirFS(dir), ".", b.read)))
-			if diff := cmp.Diff(Check(m, "model.yaml", g), got); diff != "" {
-				t.Errorf("port findings mismatch (-want +got):\n%s", diff)
-			}
+			checkExcludedCgoFindings(t, name)
 		})
+	}
+}
+
+func checkExcludedCgoFindings(t *testing.T, name string) {
+	t.Helper()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":                             "module example.com/shop\n\ngo 1.27.0\n",
+		"internal/core/host/host.go":         "package host\n\nimport \"os\"\n\nvar _ = os.Getenv(\"A\")\n",
+		"internal/core/host/host_windows.go": "package host\n\nimport \"os\"\n\nvar _ = os.Getenv(\"B\")\n",
+		name:                                 "package " + filepath.Base(filepath.Dir(name)) + "\n\nimport \"C\"\n",
+	})
+	g, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if diff := cmp.Diff([]string{name}, g.Unread); diff != "" {
+		t.Errorf("Unread mismatch (-want +got):\n%s", diff)
+	}
+	m := testModel()
+	m.Components = nil
+	got := Check(m, "model.yaml", g)
+	if len(got) != 3 || !hasFinding(got, name, finding.UnreadPath, "cannot read this path") ||
+		!hasFinding(got, "internal/core/host/host.go:5", "no-env", "use of os.Getenv") ||
+		!hasFinding(got, "internal/core/host/host_windows.go:5", "no-env", "use of os.Getenv") {
+		t.Errorf("Check() = %v, want unread-path and host and Windows no-env findings", got)
+	}
+	// Exercise an explicit port load as well: file selection can skip
+	// the empty package before Load reaches this step.
+	b := graphBuilder{root: dir, byPath: make(map[string]*Package), read: make(map[string]bool)}
+	if err := b.add(port{goos: "windows", goarch: "amd64"}.env(), dirPatterns([]string{"internal/core/host/host.go", name})); err != nil {
+		t.Fatalf("add() error = %v", err)
+	}
+	got = Check(m, "model.yaml", b.graph(m.Module, unread(os.DirFS(dir), ".", b.read)))
+	if diff := cmp.Diff(Check(m, "model.yaml", g), got); diff != "" {
+		t.Errorf("port findings mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -67,34 +72,39 @@ func TestLoadWithExcludedCgoKeepsErrors(t *testing.T) {
 	t.Setenv("GOARCH", "amd64")
 	t.Setenv("CGO_ENABLED", "0")
 	for _, target := range []string{"host", "windows"} {
-		for _, tc := range []struct {
-			name, source, message string
-		}{
-			{"syntax", "package broken\n\nfunc f() {\n", "expected"},
-			{"type", "package broken\n\nvar x int = \"text\"\n", "cannot use"},
-			{"import", "package broken\n\nimport _ \"example.com/broken/missing\"\n", "example.com/broken/missing"},
-		} {
-			t.Run(target+"/"+tc.name, func(t *testing.T) {
-				name := "broken/broken.go"
-				if target == "windows" {
-					name = "broken/broken_windows.go"
-				}
-				dir := t.TempDir()
-				writeFiles(t, dir, map[string]string{
-					"go.mod":           "module example.com/broken\n\ngo 1.27.0\n",
-					"host/host.go":     "package host\n",
-					"cgo/c_windows.go": "package cgo\n\nimport \"C\"\n",
-					name:               tc.source,
-				})
-				_, err := Load(dir)
-				if err == nil || !strings.Contains(err.Error(), filepath.Base(name)) || !strings.Contains(err.Error(), tc.message) {
-					t.Fatalf("Load() error = %v, want %s error for %s", err, tc.name, name)
-				}
-				if target == "windows" && !strings.Contains(err.Error(), "for windows/amd64") {
-					t.Errorf("Load() error = %v, want windows/amd64 context", err)
-				}
+		checkExcludedCgoErrors(t, target)
+	}
+}
+
+func checkExcludedCgoErrors(t *testing.T, target string) {
+	t.Helper()
+	for _, tc := range []struct {
+		name, source, message string
+	}{
+		{"syntax", "package broken\n\nfunc f() {\n", "expected"},
+		{"type", "package broken\n\nvar x int = \"text\"\n", "cannot use"},
+		{"import", "package broken\n\nimport _ \"example.com/broken/missing\"\n", "example.com/broken/missing"},
+	} {
+		t.Run(target+"/"+tc.name, func(t *testing.T) {
+			name := "broken/broken.go"
+			if target == "windows" {
+				name = "broken/broken_windows.go"
+			}
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{
+				"go.mod":           "module example.com/broken\n\ngo 1.27.0\n",
+				"host/host.go":     "package host\n",
+				"cgo/c_windows.go": "package cgo\n\nimport \"C\"\n",
+				name:               tc.source,
 			})
-		}
+			_, err := Load(dir)
+			if err == nil || !strings.Contains(err.Error(), filepath.Base(name)) || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("Load() error = %v, want %s error for %s", err, tc.name, name)
+			}
+			if target == "windows" && !strings.Contains(err.Error(), "for windows/amd64") {
+				t.Errorf("Load() error = %v, want windows/amd64 context", err)
+			}
+		})
 	}
 }
 
