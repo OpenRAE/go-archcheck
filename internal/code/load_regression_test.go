@@ -279,6 +279,54 @@ func TestRegressionLoadQualifiesUnsafeBuiltins(t *testing.T) {
 	}
 }
 
+// TestRegressionLoadUsesPhysicalPositions checks that import and symbol
+// findings name physical source lines, also with a line directive.
+func TestRegressionLoadUsesPhysicalPositions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loads packages with the go command")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":                     "module example.com/shop\n\ngo 1.27.0\n",
+		"internal/core/directive.go": "package core\n//line generated.go:400\nimport \"os\"\nvar _ = os.Getenv(\"A\")\n",
+		"internal/core/plain.go":     "package core\n\nimport \"os\"\nvar _ = os.Getenv(\"A\")\n",
+	})
+	g, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	want := Graph{
+		Module: "example.com/shop",
+		Packages: []Package{{Path: "example.com/shop/internal/core", Files: []File{
+			{Name: "internal/core/directive.go", Imports: []Import{{Path: "os", Line: 3}}, Symbols: []Symbol{{Name: "os.Getenv", Line: 4}}},
+			{Name: "internal/core/plain.go", Imports: []Import{{Path: "os", Line: 3}}, Symbols: []Symbol{{Name: "os.Getenv", Line: 4}}},
+		}}},
+	}
+	if diff := cmp.Diff(want, g); diff != "" {
+		t.Errorf("graph mismatch (-want +got):\n%s", diff)
+	}
+	m := &model.Model{
+		Version: 1,
+		Module:  "example.com/shop",
+		Layers:  []model.Layer{{ID: "core", Directory: "internal/core"}},
+		Rules: []model.Rule{
+			{ID: "no-os", Description: "No OS imports.", Fix: "Pass values.", Scope: model.Scope{Layers: []string{"core"}}, ForbidImports: []string{"os"}},
+			{ID: "no-env", Description: "No environment.", Fix: "Pass values.", Scope: model.Scope{Layers: []string{"core"}}, ForbidSymbols: []string{"os.Getenv"}},
+		},
+	}
+	got := make(map[string][]string)
+	for _, f := range Check(m, "model.yaml", g) {
+		got[f.Rule] = append(got[f.Rule], f.Location)
+	}
+	wantLocations := map[string][]string{
+		"no-os":  {"internal/core/directive.go:3", "internal/core/plain.go:3"},
+		"no-env": {"internal/core/directive.go:4", "internal/core/plain.go:4"},
+	}
+	if diff := cmp.Diff(wantLocations, got); diff != "" {
+		t.Errorf("finding locations mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // writeFiles writes each file, by its slash-separated name relative to dir.
 func writeFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()

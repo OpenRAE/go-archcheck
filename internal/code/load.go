@@ -66,7 +66,7 @@ type Import struct {
 	// Module is the path of the module of the imported package. It is empty
 	// for a package of the standard library.
 	Module string
-	// Line is the line of the declaration.
+	// Line is the physical line of the declaration in File.Name.
 	Line int
 }
 
@@ -75,7 +75,7 @@ type Import struct {
 type Symbol struct {
 	// Name is "importpath.Name", or the name of a builtin function.
 	Name string
-	// Line is the line of the use.
+	// Line is the physical line of the use in File.Name.
 	Line int
 }
 
@@ -403,13 +403,13 @@ func fileOf(p *packages.Package, syntax *ast.File, name string, modules map[stri
 		f.Imports = append(f.Imports, Import{
 			Path:   importPath,
 			Module: modules[importPath],
-			Line:   p.Fset.Position(spec.Pos()).Line,
+			Line:   p.Fset.PositionFor(spec.Pos(), false).Line,
 		})
 	}
 	ast.Inspect(syntax, func(n ast.Node) bool {
 		if ident, ok := n.(*ast.Ident); ok {
 			if symbol := symbolName(p.TypesInfo.Uses[ident], p.Types); symbol != "" {
-				f.Symbols = append(f.Symbols, Symbol{Name: symbol, Line: p.Fset.Position(ident.Pos()).Line})
+				f.Symbols = append(f.Symbols, Symbol{Name: symbol, Line: p.Fset.PositionFor(ident.Pos(), false).Line})
 			}
 		}
 		return true
