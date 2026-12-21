@@ -1,14 +1,14 @@
-# A module that meets its model has no findings, and the command succeeds.
-exitcode 0 archcheck
-stdout '^archcheck: no findings$'
-! stderr .
+# A model that breaks the schema fails at the JSON pointer of the value.
+exitcode 1 starchart
+stderr '^architecture/model.yaml: model: the value at "/version" breaks the schema'
+stderr '^starchart: 1 finding$'
 
 -- go.mod --
 module example.com/m
 
 go 1.27
 -- architecture/model.yaml --
-version: 1
+version: 2
 module: example.com/m
 system:
   id: m

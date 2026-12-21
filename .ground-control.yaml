@@ -1,6 +1,6 @@
 schema_version: 1
-project: go-archcheck
-github_repo: OpenRAE/go-archcheck
+project: starchart
+github_repo: autarchy-ai/starchart
 workflow:
   base_branch: dev
   test_command: make test

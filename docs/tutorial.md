@@ -2,7 +2,7 @@
 
 In this tutorial, you will run a check that passes. Then you will change one Go file and see a finding.
 
-Use a POSIX shell and [install `archcheck` from the checkout](check-module.md#install-from-a-source-checkout).
+Use a POSIX shell and [install `starchart` from the checkout](check-module.md#install-from-a-source-checkout).
 This tutorial requires no GitHub token.
 
 ## Create the module
@@ -67,13 +67,13 @@ The `core` layer contains the `internal/core` package. The `no-env` rule forbids
 Run the checker from the directory with `go.mod`.
 
 ```sh
-archcheck
+starchart
 ```
 
 The checker exits with status `0` and prints this line to standard output.
 
 ```text
-archcheck: no findings
+starchart: no findings
 ```
 
 ## Make the checker report a finding
@@ -95,7 +95,7 @@ Run the checker again. Print its exit status.
 
 ```sh
 status=0
-archcheck || status=$?
+starchart || status=$?
 printf '%s\n' "$status"
 ```
 
@@ -104,9 +104,9 @@ The checker prints the file and line, the rule ID, the fix message, and the find
 ```text
 internal/core/core.go:6: no-env: use of os.Getenv breaks the rule: The core reads no environment variable.
 	fix: Pass the value in.
-archcheck: 1 finding
+starchart: 1 finding
 ```
 
-The final command prints `1`, the exit status of `archcheck`.
+The final command prints `1`, the exit status of `starchart`.
 
 To check your own module, see the [task guide](check-module.md).

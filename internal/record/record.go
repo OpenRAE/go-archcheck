@@ -14,8 +14,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/OpenRAE/go-archcheck/internal/finding"
-	"github.com/OpenRAE/go-archcheck/internal/model"
+	"github.com/autarchy-ai/starchart/internal/finding"
+	"github.com/autarchy-ai/starchart/internal/model"
 )
 
 // namePattern matches the file name of a design record: a four-digit number,
@@ -32,7 +32,7 @@ type frontMatter struct {
 // Fixes of the record findings.
 const (
 	recordFix      = "Name the record NNNN-slug.md, and start it with front matter that states its design number, its issue and its title."
-	reservationFix = "Reserve the design number for the issue of the record with archcheck reserve, and fetch the reservation tags before the check."
+	reservationFix = "Reserve the design number for the issue of the record with starchart reserve, and fetch the reservation tags before the check."
 )
 
 // Check returns the defects of the design records in dir of fsys. Each

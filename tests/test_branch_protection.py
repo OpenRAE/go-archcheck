@@ -17,7 +17,7 @@ from scripts import check_config
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REPOSITORY = "OpenRAE/go-archcheck"
+REPOSITORY = "autarchy-ai/starchart"
 
 
 # The settings of the merge queue that decision 0004 used, for mutation fixtures.

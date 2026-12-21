@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/OpenRAE/go-archcheck/schema/model.schema.json",
+  "$id": "https://github.com/autarchy-ai/starchart/schema/model.schema.json",
   "title": "Architecture model, version 1",
-  "description": "The structure of an architecture model that go-archcheck reads. A package or import pattern matches its base path. A pattern that ends in /... also matches paths below its base path. An external pattern stops at a module boundary. A path match ends at a path segment boundary. A forbidden symbol matches an exact name. The checker also applies the semantic rules in docs/model.md.",
+  "description": "The structure of an architecture model that Starchart reads. A package or import pattern matches its base path. A pattern that ends in /... also matches paths below its base path. An external pattern stops at a module boundary. A path match ends at a path segment boundary. A forbidden symbol matches an exact name. The checker also applies the semantic rules in docs/model.md.",
   "type": "object",
   "additionalProperties": false,
   "required": [
