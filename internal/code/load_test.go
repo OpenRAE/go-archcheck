@@ -16,7 +16,7 @@ func TestLoadFixture(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads packages with the go command")
 	}
-	g, err := Load("testdata/fixture")
+	g, err := Load(t.Context(), "testdata/fixture")
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -54,7 +54,7 @@ func TestLoadFixture(t *testing.T) {
 }
 
 func TestLoadErrors(t *testing.T) {
-	if _, err := Load("testdata/missing"); err == nil {
+	if _, err := Load(t.Context(), "testdata/missing"); err == nil {
 		t.Errorf("Load() of a directory with no go.mod error = nil, want an error")
 	}
 }
@@ -73,7 +73,7 @@ func TestLoadPackageError(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "broken.go") {
+	if _, err := Load(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "broken.go") {
 		t.Errorf("Load() of a package with a syntax error = %v, want an error for broken.go", err)
 	}
 }
@@ -122,7 +122,7 @@ func TestLoadPortError(t *testing.T) {
 		"p/p_plan9.go":   "package p\n\nvar x int = \"text\"\n",
 		"p/p_windows.go": "package p\n",
 	})
-	_, err := Load(dir)
+	_, err := Load(t.Context(), dir)
 	if err == nil || !strings.Contains(err.Error(), "for plan9/386") || !strings.Contains(err.Error(), "p_plan9.go") {
 		t.Errorf("Load() of a package with a type error for plan9 = %v, want an error for plan9/386 and p_plan9.go", err)
 	}
@@ -260,7 +260,7 @@ func TestLoadCgoFileOfOtherPort(t *testing.T) {
 		"p/p.go":       "package p\n",
 		"p/c_plan9.go": "package p\n\nimport \"C\"\n",
 	})
-	g, err := Load(dir)
+	g, err := Load(t.Context(), dir)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}

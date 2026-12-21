@@ -32,6 +32,61 @@ Releases v1.0.0 and v1.1.0 use the old command name `archcheck`.
 To migrate, install Starchart and change the command name and output prefix in your scripts.
 Keep your existing model, flags and design records.
 
+## Inspect the current build
+
+Change to the directory that contains the target module's `go.mod`.
+Run inspection to discover packages, source files and direct imports.
+Inspection needs no architecture model, design records or GitHub token.
+
+```sh
+starchart inspect
+starchart inspect -tests -json
+```
+
+Go selects files with the current workspace, target, build flags and cgo settings.
+
+Both commands reject source overlays in the effective `GOFLAGS`, including settings saved with `go env -w`.
+Inspection also rejects conflicting active module declarations for the same physical root.
+Inspection and ordinary checks reject source links that resolve outside the module.
+
+To select a target explicitly, set its environment variables before the command.
+
+```sh
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 starchart inspect -json
+```
+
+The default report excludes test files.
+With `-tests`, production packages, internal tests, external tests and recompiled dependencies retain separate identities.
+A source file can occur in more than one variant.
+
+A directory with only test files has no production entry.
+
+Each import gives its target module and physical source location when available.
+Local and versioned replacements retain the original module path.
+Reports exclude replacement directories and absolute source paths.
+
+JSON reports use version `"1"`, independently of the architecture model version.
+Unknown values are `null`.
+The `gaps` list names the missing evidence.
+
+The loader cannot establish the effective Go version or build tags.
+Unknown settings do not prove that two builds agree.
+See the [inspection reference](model.md#inspection) for fields and ordering.
+
+Status `0` means the inventory is complete, including an empty selection or explicit gaps.
+Status `1` means an operational error.
+Status `2` means invalid arguments or help.
+
+Check the status before you use a report.
+A write error can leave partial output.
+
+Use a stable checkout and a trusted Go installation.
+Go can run build tools, update caches and contact dependency services.
+For untrusted builds, use an isolated job without credentials and with restricted network access.
+
+Reports disclose package names, module paths and relative file names.
+Control access to the reports.
+
 ## Set up the model
 
 Change to the directory that contains the target module's `go.mod`.
