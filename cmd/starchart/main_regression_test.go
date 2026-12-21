@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -19,9 +18,6 @@ func TestRegressionRunCanceledDuringLoad(t *testing.T) {
 	dir := t.TempDir()
 	if runtime.GOOS == "windows" {
 		t.Skip("package driver uses a POSIX shell")
-	}
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Fatal(err)
 	}
 	driver := filepath.Join(dir, "driver.sh")
 	script := `#!/bin/sh

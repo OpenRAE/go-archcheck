@@ -80,9 +80,10 @@ type Symbol struct {
 	Line int
 }
 
-// Load loads every package using a background context.
+// Load loads every package without cancellation.
 func Load(dir string) (Graph, error) {
-	return LoadContext(context.Background(), dir)
+	var ctx context.Context // A nil context lets packages.Load supply its default.
+	return loadGraph(ctx, dir)
 }
 
 // LoadContext loads every package of the Go module in dir, with its test files. A
@@ -93,7 +94,12 @@ func Load(dir string) (Graph, error) {
 // with the effective build settings of the port. Cancellation of ctx stops
 // package loading and prevents further target loads.
 func LoadContext(ctx context.Context, dir string) (Graph, error) {
-	if err := ctx.Err(); err != nil {
+	return loadGraph(ctx, dir)
+}
+
+// loadGraph accepts a nil context for loads without cancellation.
+func loadGraph(ctx context.Context, dir string) (Graph, error) {
+	if err := contextError(ctx); err != nil {
 		return Graph{}, err
 	}
 	modPath, err := modulePath(dir)
@@ -115,6 +121,14 @@ func LoadContext(ctx context.Context, dir string) (Graph, error) {
 	return b.graph(modPath, missed), nil
 }
 
+// contextError returns nil when cancellation is not configured.
+func contextError(ctx context.Context) error {
+	if ctx == nil {
+		return nil
+	}
+	return ctx.Err()
+}
+
 // addOtherPorts loads files excluded by the host and returns the unread paths.
 func (b *graphBuilder) addOtherPorts(ctx context.Context) ([]string, error) {
 	fsys := os.DirFS(b.root)
@@ -126,7 +140,7 @@ func (b *graphBuilder) addOtherPorts(ctx context.Context) ([]string, error) {
 	}
 	tried := make(map[string]bool)
 	for i, p := range ps {
-		if err := ctx.Err(); err != nil {
+		if err := contextError(ctx); err != nil {
 			return nil, err
 		}
 		matched := slices.DeleteFunc(slices.Clone(included[i]), func(name string) bool {
@@ -143,7 +157,7 @@ func (b *graphBuilder) addOtherPorts(ctx context.Context) ([]string, error) {
 		}
 		missed = unread(fsys, ".", b.read)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := contextError(ctx); err != nil {
 		return nil, err
 	}
 	return missed, nil
@@ -178,7 +192,7 @@ func ports() []port {
 // maximum of GOMAXPROCS queries at a time. For an error, it returns the error
 // of the first port in ps that fails.
 func includedFiles(ctx context.Context, root string, ps []port, names []string) ([][]string, error) {
-	if err := ctx.Err(); err != nil {
+	if err := contextError(ctx); err != nil {
 		return nil, err
 	}
 	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !strings.HasSuffix(name, ".go") })
@@ -190,14 +204,19 @@ func includedFiles(ctx context.Context, root string, ps []port, names []string) 
 	limit := make(chan struct{}, runtime.GOMAXPROCS(0))
 	var wg sync.WaitGroup
 
+	var done <-chan struct{}
+	if ctx != nil {
+		done = ctx.Done()
+	}
+
 schedule:
 	for i, p := range ps {
 		select {
-		case <-ctx.Done():
+		case <-done:
 			break schedule
 		case limit <- struct{}{}:
 		}
-		if ctx.Err() != nil {
+		if contextError(ctx) != nil {
 			<-limit
 			break
 		}
@@ -207,7 +226,7 @@ schedule:
 		})
 	}
 	wg.Wait()
-	if err := ctx.Err(); err != nil {
+	if err := contextError(ctx); err != nil {
 		return nil, err
 	}
 	for i, err := range errs {
@@ -225,13 +244,13 @@ schedule:
 // of GOFLAGS and the architecture feature tags of the port. The cgo build tag
 // is off, so a file that imports "C" is not included.
 func (p port) includes(ctx context.Context, root string, names []string) ([]string, error) {
-	if err := ctx.Err(); err != nil {
+	if err := contextError(ctx); err != nil {
 		return nil, err
 	}
 	patterns := dirPatterns(names)
 	pkgs, err := packages.Load(&packages.Config{Context: ctx, Mode: packages.NeedFiles, Dir: root, Env: p.env(), Tests: true}, patterns...)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if contextError(ctx) != nil {
+		return nil, contextError(ctx)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list the files of %s: %w", strings.Join(patterns, " "), err)
@@ -291,12 +310,12 @@ func modulePath(dir string) (string, error) {
 // their test variants. A nil env is the environment of the process. It fails
 // when a package has an error.
 func load(ctx context.Context, dir string, env []string, patterns []string, mode packages.LoadMode) ([]*packages.Package, error) {
-	if err := ctx.Err(); err != nil {
+	if err := contextError(ctx); err != nil {
 		return nil, err
 	}
 	roots, err := packages.Load(&packages.Config{Context: ctx, Mode: mode, Dir: dir, Env: env, Tests: true}, patterns...)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if contextError(ctx) != nil {
+		return nil, contextError(ctx)
 	}
 	if err == nil {
 		err = packageErrors(roots)
