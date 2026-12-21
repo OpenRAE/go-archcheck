@@ -87,6 +87,9 @@ func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environ
 		return 2
 	}
 	findings, err := check(ctx, opts, fsys, dir)
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "starchart: %v\n", err)
 		return 1
@@ -157,6 +160,9 @@ func check(ctx context.Context, opts options, fsys fs.FS, dir string) ([]finding
 	}
 	g, err := code.Load(ctx, dir)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return code.Check(m, opts.model, g), nil

@@ -1,12 +1,17 @@
 package code
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"golang.org/x/tools/go/packages"
@@ -200,7 +205,7 @@ func TestPortIncludes(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := windows.includes(dir, tc.names)
+			got, err := windows.includes(context.Background(), dir, tc.names)
 			if err != nil {
 				t.Fatalf("includes(%q) error = %v", tc.names, err)
 			}
@@ -222,7 +227,7 @@ func TestIncludedFiles(t *testing.T) {
 		"a/a_plan9.go":   "package a\n",
 	})
 	ps := []port{{goos: "windows", goarch: "amd64"}, {goos: "linux", goarch: "arm"}, {goos: "plan9", goarch: "386"}}
-	got, err := includedFiles(dir, ps, []string{"a/a_windows.go", "a/a_plan9.go", "unlisted"})
+	got, err := includedFiles(context.Background(), dir, ps, []string{"a/a_windows.go", "a/a_plan9.go", "unlisted"})
 	if err != nil {
 		t.Fatalf("includedFiles() error = %v", err)
 	}
@@ -230,7 +235,7 @@ func TestIncludedFiles(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("includedFiles() mismatch (-want +got):\n%s", diff)
 	}
-	got, err = includedFiles(dir, ps, []string{"unlisted"})
+	got, err = includedFiles(context.Background(), dir, ps, []string{"unlisted"})
 	if err != nil || len(got) != len(ps) || slices.ContainsFunc(got, func(names []string) bool { return names != nil }) {
 		t.Errorf("includedFiles() with no Go file = %q, %v, want no files and no error", got, err)
 	}
@@ -247,7 +252,7 @@ func TestIncludedFilesError(t *testing.T) {
 		"a/a_windows.go": "package a\n",
 	})
 	ps := []port{{goos: "windows", goarch: "amd64"}, {goos: "plan9", goarch: "386"}}
-	_, err := includedFiles(dir, ps, []string{"a/a_windows.go"})
+	_, err := includedFiles(context.Background(), dir, ps, []string{"a/a_windows.go"})
 	if err == nil || !strings.HasPrefix(err.Error(), "for windows/amd64: list the files of ./a") {
 		t.Errorf("includedFiles() with a bad GOFLAGS = %v, want an error for windows/amd64 that names ./a", err)
 	}
@@ -287,5 +292,206 @@ func TestPortEnv(t *testing.T) {
 	want := []string{"GOOS=plan9", "GOARCH=arm", "CGO_ENABLED=0"}
 	if diff := cmp.Diff(want, env[len(env)-3:]); diff != "" {
 		t.Errorf("env() tail mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestMain also supplies a local package driver for cancellation tests.
+func TestMain(m *testing.M) {
+	if marker := os.Getenv("STARCHART_LOAD_MARKER"); marker != "" {
+		if err := runCancellationDriver(marker); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// runCancellationDriver records a blocked query inside the marker directory.
+func runCancellationDriver(marker string) error {
+	var req packages.DriverRequest
+	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+		return err
+	}
+	if os.Getenv("STARCHART_LOAD_PHASE") != "syntax" || req.Mode&packages.NeedSyntax != 0 {
+		if err := recordBlockedQuery(marker); err != nil {
+			return err
+		}
+		time.Sleep(10 * time.Second)
+	}
+	return json.NewEncoder(os.Stdout).Encode(packages.DriverResponse{Compiler: "gc", Arch: runtime.GOARCH})
+}
+
+func recordBlockedQuery(marker string) error {
+	root, err := os.OpenRoot(filepath.Dir(marker))
+	if err != nil {
+		return err
+	}
+	f, err := root.OpenFile(filepath.Base(marker), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return errors.Join(err, root.Close())
+	}
+	_, err = f.WriteString("load\n")
+	return errors.Join(err, f.Close(), root.Close())
+}
+
+// TestLoadContextCanceledAfterStart cancels actual driver queries, including
+// the syntax load and a port query while other ports wait for capacity.
+func TestLoadContextCanceledAfterStart(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{"dependencies", "syntax", "ports"} {
+		t.Run(phase, func(t *testing.T) {
+			checkLoadCanceledAfterStart(t, exe, phase)
+		})
+	}
+}
+
+func checkLoadCanceledAfterStart(t *testing.T, exe, phase string) {
+	t.Helper()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27.0\n"})
+	root, openErr := os.OpenRoot(dir)
+	if openErr != nil {
+		t.Fatal(openErr)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Setenv("GOPACKAGESDRIVER", exe)
+	t.Setenv("STARCHART_LOAD_MARKER", filepath.Join(dir, "started"))
+	t.Setenv("STARCHART_LOAD_PHASE", phase)
+	old := runtime.GOMAXPROCS(1)
+	t.Cleanup(func() { runtime.GOMAXPROCS(old) })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		if phase == "ports" {
+			_, err := includedFiles(ctx, dir, ports(), []string{"p.go"})
+			done <- err
+			return
+		}
+		_, err := Load(ctx, dir)
+		done <- err
+	}()
+	waitForBlockedQuery(t, root, done)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("load error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("load did not stop after cancellation")
+	}
+	data, err := root.ReadFile("started")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(data), "load\n"); got != 1 {
+		t.Errorf("started %d blocked queries, want 1", got)
+	}
+}
+
+func waitForBlockedQuery(t *testing.T, root *os.Root, done <-chan error) {
+	t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		data, err := root.ReadFile("started")
+		if err == nil && strings.Contains(string(data), "load\n") {
+			return
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("load returned before the driver started: %v", err)
+		case <-deadline.C:
+			t.Fatal("package driver did not start")
+		case <-tick.C:
+		}
+	}
+}
+
+// Cancellation must win over filesystem and package errors at every entry point.
+func TestLoadPreCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	dir := filepath.Join(t.TempDir(), "missing")
+	tests := []struct {
+		name string
+		run  func() error
+	}{
+		{"graph", func() error { _, err := Load(ctx, dir); return err }},
+		{"included files", func() error { _, err := includedFiles(ctx, dir, ports(), []string{"p.go"}); return err }},
+		{"port", func() error {
+			_, err := (port{goos: "linux", goarch: "amd64"}).includes(ctx, dir, []string{"p.go"})
+			return err
+		}},
+		{"packages", func() error {
+			_, err := load(&packages.Config{Context: ctx, Dir: dir, Tests: true, Mode: packages.NeedName}, "./...")
+			return err
+		}},
+		{"builder", func() error { b := graphBuilder{root: dir}; return b.add(ctx, nil, []string{"./..."}) }},
+		{"other ports", func() error { b := graphBuilder{root: dir}; _, err := b.addOtherPorts(ctx); return err }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.run(); !errors.Is(err, context.Canceled) {
+				t.Errorf("error = %v, want context.Canceled", err)
+			}
+		})
+	}
+}
+
+// checkpointContext cancels at a selected synchronous cancellation checkpoint.
+// These tests have no package queries, so Err is called only by the target loop.
+type checkpointContext struct {
+	remaining int
+	done      chan struct{}
+}
+
+func (*checkpointContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c *checkpointContext) Done() <-chan struct{}     { return c.done }
+func (*checkpointContext) Value(any) any               { return nil }
+
+func (c *checkpointContext) Err() error {
+	if c.remaining > 0 {
+		c.remaining--
+		if c.remaining == 0 {
+			close(c.done)
+		}
+	}
+	if c.remaining <= 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestOtherPortsCancellationCheckpoints(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		checkpoint int
+	}{
+		{"before first target", 2},
+		{"between targets", 3},
+		{"after last target", len(ports()) + 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := &checkpointContext{remaining: tc.checkpoint, done: make(chan struct{})}
+			b := graphBuilder{root: t.TempDir(), read: make(map[string]bool)}
+			got, err := b.addOtherPorts(ctx)
+			if !errors.Is(err, context.Canceled) || got != nil {
+				t.Errorf("addOtherPorts() = %v, %v, want nil, context.Canceled", got, err)
+			}
+		})
 	}
 }

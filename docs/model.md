@@ -126,6 +126,9 @@ starchart inspect [-tests] [-json]
 ```
 
 All forms use the module root as the working directory.
+An interrupt cancels Go package loading. A canceled check exits with status `1`
+and does not print `starchart: no findings`.
+
 Paths for `-model` and `-designs` are relative to that root. Other path flags accept relative or absolute paths.
 
 | Flag | Default | Meaning |
