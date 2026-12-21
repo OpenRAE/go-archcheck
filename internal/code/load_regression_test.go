@@ -68,7 +68,7 @@ func checkExcludedCgoFindings(t *testing.T, name string) {
 	// Exercise an explicit port load as well: file selection can skip
 	// the empty package before Load reaches this step.
 	b := graphBuilder{root: dir, byPath: make(map[string]*Package), read: make(map[string]bool)}
-	if err := b.add(port{goos: "windows", goarch: "amd64"}.env(), dirPatterns([]string{"internal/core/host/host.go", name})); err != nil {
+	if err := b.add(t.Context(), port{goos: "windows", goarch: "amd64"}.env(), dirPatterns([]string{"internal/core/host/host.go", name})); err != nil {
 		t.Fatalf("add() error = %v", err)
 	}
 	portFindings := Check(m, "model.yaml", b.graph(m.Module, unread(os.DirFS(dir), ".", b.read)))
