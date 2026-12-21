@@ -56,6 +56,9 @@ The checker loads the module's packages and test files with `golang.org/x/tools/
 - Only test files and test support packages can import test support packages. Test files can import them without a component dependency. The layer check still applies.
 - A rule applies to the layers in its `scope` unless `except_components` excludes the component. For test files and test support packages, `test_files` must also be `true`.
 
+Import and symbol findings use file paths relative to the module root and physical line numbers.
+Go `//line` directives do not change these locations.
+
 The checker first loads packages for the operating system and architecture in its Go environment.
 A build constraint or file name suffix can exclude a Go file from that load.
 
@@ -69,6 +72,10 @@ Each excluded file can cause a maximum of one more load. The checker includes on
 
 The checker reports files and directories that it cannot read.
 Examples include a file with the `ignore` build tag and a file that needs cgo on a different port.
+
+If all files of a package are excluded, the checker still checks the other packages.
+It reports the excluded files as `unread-path` findings.
+Syntax, type and import errors still stop the load.
 
 ## Design records
 

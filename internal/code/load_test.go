@@ -91,6 +91,7 @@ func TestPackageErrors(t *testing.T) {
 		manyMessages = append(manyMessages, fmt.Sprintf("-: error %d", i))
 	}
 	noMatch := []packages.Error{{Msg: "matched no packages"}}
+	excluded := []packages.Error{{Msg: "build constraints exclude all Go files in /module/cgo", Kind: packages.ListError}}
 	tests := []struct {
 		name string
 		pkgs []*packages.Package
@@ -99,6 +100,18 @@ func TestPackageErrors(t *testing.T) {
 		{"no package for the pattern", []*packages.Package{{Errors: noMatch}}, nil},
 		{"go files", []*packages.Package{{GoFiles: []string{"a.go"}, Errors: noMatch}}, []string{"-: matched no packages"}},
 		{"compiled go files", []*packages.Package{{CompiledGoFiles: []string{"a.go"}, Errors: noMatch}}, []string{"-: matched no packages"}},
+		{"excluded package", []*packages.Package{{Errors: excluded}}, nil},
+		{"imported excluded package", []*packages.Package{{Imports: map[string]*packages.Package{
+			"cgo": {Errors: excluded},
+		}}}, []string{"-: " + excluded[0].Msg}},
+		{"exclusion message is not a list error", []*packages.Package{{Errors: []packages.Error{{Msg: excluded[0].Msg, Kind: packages.TypeError}}}}, []string{"-: " + excluded[0].Msg}},
+		{"excluded with go files", []*packages.Package{{GoFiles: []string{"a.go"}, Errors: excluded}}, []string{"-: " + excluded[0].Msg}},
+		{"excluded with compiled go files", []*packages.Package{{CompiledGoFiles: []string{"a.go"}, Errors: excluded}}, []string{"-: " + excluded[0].Msg}},
+		{"excluded with syntax error", []*packages.Package{{Errors: append(slices.Clone(excluded), packages.Error{Msg: "expected '}'", Kind: packages.ParseError})}}, []string{"-: expected '}'"}},
+		{"excluded with type error", []*packages.Package{{Errors: append(slices.Clone(excluded), packages.Error{Msg: "undefined: missing", Kind: packages.TypeError})}}, []string{"-: undefined: missing"}},
+		{"excluded with import error", []*packages.Package{{Errors: excluded, Imports: map[string]*packages.Package{
+			"broken": {Errors: []packages.Error{{Msg: "bad import", Kind: packages.ListError}}},
+		}}}, []string{"-: bad import"}},
 		{"other error", []*packages.Package{{Errors: []packages.Error{{Msg: "bad import"}}}}, []string{"-: bad import"}},
 		{"at the bound", []*packages.Package{{Errors: many[:maxLoadErrors]}}, manyMessages[:maxLoadErrors]},
 		{"over the bound", []*packages.Package{{Errors: many}}, append(slices.Clone(manyMessages[:maxLoadErrors]), "and 2 more errors")},

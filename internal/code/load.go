@@ -67,7 +67,7 @@ type Import struct {
 	// Module is the path of the module of the imported package. It is empty
 	// for a package of the standard library.
 	Module string
-	// Line is the line of the declaration.
+	// Line is the physical line of the declaration in File.Name.
 	Line int
 }
 
@@ -76,7 +76,7 @@ type Import struct {
 type Symbol struct {
 	// Name is "importpath.Name", or the name of a builtin function.
 	Name string
-	// Line is the line of the use.
+	// Line is the physical line of the use in File.Name.
 	Line int
 }
 
@@ -328,13 +328,24 @@ func load(ctx context.Context, dir string, env, patterns []string, mode packages
 
 // packageErrors joins the errors of the packages and of their imports. It
 // reports maxLoadErrors of them, and then the number of the others. The go
-// command reports a pattern that matches no package as an error of a
-// package with no files, which is not an error here.
+// command reports a pattern that matches no package or a package whose files
+// are all excluded as an error of a package with no files. These are not errors
+// here, unless an excluded package is imported: excluded files stay unread,
+// but an import of a package with no files is invalid.
 func packageErrors(roots []*packages.Package) error {
+	imported := make(map[*packages.Package]bool)
+	packages.Visit(roots, func(p *packages.Package) bool {
+		for _, dep := range p.Imports {
+			imported[dep] = true
+		}
+		return true
+	}, nil)
 	var errs []error
 	packages.Visit(roots, nil, func(p *packages.Package) {
 		for _, e := range p.Errors {
-			if len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 && strings.Contains(e.Msg, "matched no packages") {
+			if len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 &&
+				(strings.Contains(e.Msg, "matched no packages") ||
+					!imported[p] && e.Kind == packages.ListError && strings.HasPrefix(e.Msg, "build constraints exclude all Go files in ")) {
 				continue
 			}
 			errs = append(errs, e)
@@ -464,13 +475,13 @@ func fileOf(p *packages.Package, syntax *ast.File, name string, modules map[stri
 		f.Imports = append(f.Imports, Import{
 			Path:   importPath,
 			Module: modules[importPath],
-			Line:   p.Fset.Position(spec.Pos()).Line,
+			Line:   p.Fset.PositionFor(spec.Pos(), false).Line,
 		})
 	}
 	ast.Inspect(syntax, func(n ast.Node) bool {
 		if ident, ok := n.(*ast.Ident); ok {
 			if symbol := symbolName(p.TypesInfo.Uses[ident], p.Types); symbol != "" {
-				f.Symbols = append(f.Symbols, Symbol{Name: symbol, Line: p.Fset.Position(ident.Pos()).Line})
+				f.Symbols = append(f.Symbols, Symbol{Name: symbol, Line: p.Fset.PositionFor(ident.Pos(), false).Line})
 			}
 		}
 		return true

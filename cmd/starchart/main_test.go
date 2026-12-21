@@ -105,11 +105,25 @@ func TestRunErrors(t *testing.T) {
 }
 
 func TestRunBaseChange(t *testing.T) {
+	for _, tc := range []struct {
+		name, listing string
+	}{
+		{name: "ordinary listing", listing: "architecture/designs/0001-start.md\n\n"},
+		{name: "long line before existing record", listing: strings.Repeat("x", 70<<10) + "\narchitecture/designs/0001-start.md\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testRunBaseChange(t, tc.listing)
+		})
+	}
+}
+
+func testRunBaseChange(t *testing.T, listing string) {
+	t.Helper()
 	dir := t.TempDir()
 	baseModel := filepath.Join(dir, "base.yaml")
 	baseList := filepath.Join(dir, "base.txt")
 	writeFile(t, baseModel, strings.Replace(fixtureModel, "internal/core", "internal/kernel", 1))
-	writeFile(t, baseList, "architecture/designs/0001-start.md\n\n")
+	writeFile(t, baseList, listing)
 	fsys := fstest.MapFS{
 		"architecture/model.yaml":            {Data: []byte(fixtureModel)},
 		"architecture/designs/0001-start.md": {Data: []byte(fixtureRecord)},
@@ -209,9 +223,29 @@ func TestRunCanceled(t *testing.T) {
 }
 
 func TestBaseNames(t *testing.T) {
-	got := baseNames([]byte("architecture/designs/0001-a.md\n\narchitecture/designs/README.txt\n0001-a.md\n0002-b.md\n"))
-	if diff := cmp.Diff([]string{"0001-a.md", "0002-b.md"}, got); diff != "" {
-		t.Errorf("baseNames() mismatch (-want +got):\n%s", diff)
+	for _, tc := range []struct {
+		name, listing string
+		want          []string
+	}{
+		{
+			name:    "ordinary listing",
+			listing: "architecture/designs/0001-a.md\n\narchitecture/designs/README.txt\n0001-a.md\n0002-b.md\n",
+			want:    []string{"0001-a.md", "0002-b.md"},
+		},
+		{name: "empty listing"},
+		{name: "whitespace-only listing", listing: " \t\r\n\t \n \t"},
+		{
+			name:    "CRLF and whitespace without final newline",
+			listing: " \tarchitecture/designs/0001-a.md \t\r\n\r\n0002-b.md",
+			want:    []string{"0001-a.md", "0002-b.md"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := baseNames([]byte(tc.listing))
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("baseNames() mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
