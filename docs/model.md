@@ -122,9 +122,10 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 ```sh
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
 starchart reserve -repo owner/name -issue N [-designs dir]
+starchart inspect [-tests] [-json]
 ```
 
-Both forms use the module root as the working directory.
+All forms use the module root as the working directory.
 An interrupt cancels Go package loading. A canceled check exits with status `1`
 and does not print `starchart: no findings`.
 
@@ -133,7 +134,7 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-model` | `architecture/model.yaml` | Current model file. |
-| `-designs` | `architecture/designs` | Current design record directory. This flag applies to both forms. |
+| `-designs` | `architecture/designs` | Current design record directory. This flag applies to checks and reservations. |
 | `-base-model` | Empty | Model file from the base revision. Requires `-base-designs`. |
 | `-base-designs` | Empty | File with the base revision's record names, one for each line, as `git ls-tree --name-only` prints them. Requires `-base-model`. |
 | `-reservations` | Empty | Local file of reservation tags. |
@@ -141,8 +142,91 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 | `-repo` | Required for `reserve` | GitHub repository in `owner/name` form. |
 | `-issue` | Required for `reserve` | Positive issue number for the reservation. |
 
-| Exit status | Check | Reserve |
+| Exit status | Check | Reserve | Inspect |
+| --- | --- | --- | --- |
+| `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. | A complete inventory on standard output. |
+| `1` | Findings or an error on standard error. | An error. The command writes diagnostics to standard error. | A fixed diagnostic on standard error. |
+| `2` | Usage error or a request for help. | Usage error or a request for help. | Usage error or a request for help. |
+
+## Inspection
+
+`starchart inspect [-tests] [-json]` reads one active build without an architecture model or design records.
+It preserves the build environment and disables external package drivers.
+It does not combine files from other targets as the ordinary checker does.
+
+| Flag | Default | Meaning |
 | --- | --- | --- |
-| `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. |
-| `1` | Findings or an error on standard error. | An error. The command writes diagnostics to standard error. |
-| `2` | Usage error or a request for help. | Usage error or a request for help. |
+| `-tests` | `false` | Include separate test variants. |
+| `-json` | `false` | Write compact JSON version `"1"` instead of text. |
+
+Both flags accept explicit Boolean values, either order, one or two hyphens, and repetition.
+The last value applies.
+
+A final `--` ends flag processing.
+No operands or other options are valid.
+`-h` and `-help` write help to standard error and give status `2`.
+
+Both formats use the same sorted inventory and end each line with a line feed.
+Text fields use JSON escaping.
+
+JSON fields are mandatory.
+Empty collections are arrays and unknown values are `null`.
+
+| Report element | Fields |
+| --- | --- |
+| Report | `version` (`"1"`), `scope`, `gaps`, `packages`. |
+| Scope | `module`, `goVersion`, `goos`, `goarch`, `tags`, `cgo`, `tests`. |
+| Package | `path`, `name`, `variant`, `forTest`, `files`. |
+| File | `path`, `imports`. |
+| Import | `path`, `kind`, `module`, `replacement`, `line`, `column`. |
+
+`goVersion` and `tags` are unknown.
+`goos` and `goarch` report only validated explicit environment settings after a successful load.
+`cgo` reports an explicit `CGO_ENABLED` value of `0` or `1`, or a selected source import of `C`.
+
+Unknown scope fields add their names to `gaps`.
+Unknown ownership adds `module`, and an unavailable physical source location adds `site`.
+These gaps permit status `0` and do not remove source files or imports.
+
+A package identity comprises `path`, `variant` and `forTest`.
+The variants are `production`, `internal`, `external` and `recompiled`.
+
+Production uses a null `forTest`.
+Other variants name the package under test.
+
+Synthetic test executables are excluded.
+A genuine command whose path ends in `.test` remains in the report.
+
+Files use paths relative to the physical module root, with slash separators.
+Import coordinates point to the opening quote or backtick of the path literal.
+Lines and byte columns start at one and ignore `//line` directives.
+
+Source links that resolve outside the module stop inspection and ordinary checks.
+
+Both commands reject source overlays in the effective `GOFLAGS`, including settings saved with `go env -w`.
+Inspection also rejects conflicting active module declarations for the same physical root.
+
+Test-only directories have no production entry.
+With `-tests`, their test variants remain in the report.
+Compiler-generated inputs that are absent from the source file list are excluded.
+
+Import kinds are `main`, `dependency`, `standard`, `cgo` and `unknown`.
+Dependencies include other workspace modules.
+Replacements retain the original module identity: `replacement` is `none`, `local` or `module`.
+
+Unknown ownership has a null module and replacement.
+Standard and cgo imports have a null module and replacement `none`.
+
+Gaps use ascending name order.
+Packages use identity order.
+Files use path order, then the compact JSON of their sorted imports.
+
+Imports use path, line, column, kind, module and replacement order.
+Strings use UTF-8 byte order, numbers use numeric order, and null precedes known values.
+The [inspection design](../architecture/inspection.md#report-version-1) defines the complete version `"1"` contract.
+
+An invalid module, load error, incomplete inventory or cancellation produces no report.
+Operational diagnostics exclude raw errors and arguments.
+An output error can leave part of a report, so consumers must check the exit status.
+
+See [safe operation](check-module.md#inspect-the-current-build) before inspecting an untrusted build.

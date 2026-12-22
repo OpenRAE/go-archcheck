@@ -1,3 +1,7 @@
+# General help includes model-free inspection.
+exitcode 2 starchart -h
+stderr 'starchart inspect \[-tests\] \[-json\]'
+
 # A usage error prints the usage and fails.
 exitcode 2 starchart extra
 stderr '^usage: starchart'

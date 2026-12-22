@@ -1,0 +1,100 @@
+# Inspection needs no architecture model, reservation token or network.
+env GOWORK=off
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+exitcode 0 starchart inspect
+! stderr .
+cmp stdout inventory.txt
+exitcode 0 starchart inspect --json=true --tests=false --
+! stderr .
+cmp stdout inventory.json
+cp stdout first.json
+exitcode 0 starchart inspect -json
+cmp stdout first.json
+
+# Each test variant keeps production file membership.
+exitcode 0 starchart inspect -tests -json
+stdout '"variant":"internal","forTest":"example.com/m"'
+stdout '"variant":"external","forTest":"example.com/m"'
+! stdout '"path":"example.com/m\.test"'
+
+# Boolean repetition and both flag orders use the last value.
+exitcode 0 starchart inspect -json -tests -tests=false -json=false
+cmp stdout inventory.txt
+exitcode 0 starchart inspect -tests=false -json
+cmp stdout inventory.json
+
+# Private arguments and raw load details never reach either stream.
+exitcode 2 starchart inspect -private-marker
+! stdout .
+stderr '^starchart inspect: invalid arguments$'
+! stderr private-marker
+exitcode 2 starchart inspect -- private-marker
+! stderr private-marker
+exitcode 2 starchart inspect -h
+cmp stderr help.txt
+! stdout .
+
+# Conflicting active modules and source overlays never emit a report.
+env GOFLAGS=-modfile=$WORK/alternate.mod
+exitcode 1 starchart inspect -json
+! stdout .
+env GOFLAGS=-overlay=$WORK/overlay.json
+exitcode 1 starchart inspect -json
+! stdout .
+cmp stderr load-error.txt
+env GOFLAGS=
+
+cp broken.txt p.go
+exitcode 1 starchart inspect -json
+! stdout .
+cmp stderr load-error.txt
+! stderr private_marker
+
+-- go.mod --
+module example.com/m
+
+go 1.27.0
+-- p.go --
+package m
+import _ "example.com/m/z"
+-- p_test.go --
+package m
+-- x_test.go --
+package m_test
+import _ "example.com/m"
+-- z/z.go --
+package z
+-- broken.txt --
+package m
+var _ = private_marker
+-- inventory.txt --
+scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
+gaps ["goVersion","tags"]
+package "example.com/m" "m" "production" null
+  file "p.go"
+    import "example.com/m/z" "main" "example.com/m" "none" 2:10
+package "example.com/m/z" "z" "production" null
+  file "z/z.go"
+-- inventory.json --
+{"version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"packages":[{"path":"example.com/m","name":"m","variant":"production","forTest":null,"files":[{"path":"p.go","imports":[{"path":"example.com/m/z","kind":"main","module":"example.com/m","replacement":"none","line":2,"column":10}]}]},{"path":"example.com/m/z","name":"z","variant":"production","forTest":null,"files":[{"path":"z/z.go","imports":[]}]}]}
+-- help.txt --
+usage: starchart inspect [-tests] [-json]
+Show the packages and direct imports of one Go build in the current module.
+  -tests  Include separate test variants.
+  -json   Write JSON version 1 instead of text.
+A gap identifies data that the Go loader cannot supply.
+-- load-error.txt --
+starchart inspect: check the Go build and its dependencies
+-- alternate.mod --
+module example.com/other
+
+go 1.27.0
+-- overlay.json --
+{"Replace":{"p.go":"replacement.txt"}}
+-- replacement.txt --
+package m
+import _ "example.com/m/z"
+import _ "unsafe"
