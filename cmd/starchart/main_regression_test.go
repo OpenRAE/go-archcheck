@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -116,6 +117,33 @@ func TestRegressionBaseNamesReadsWholeListing(t *testing.T) {
 			got := baseNames([]byte(tc.listing))
 			if diff := cmp.Diff([]string{"0001-a.md", "0002-b.md"}, got); diff != "" {
 				t.Errorf("baseNames() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+type shortSuccessWriter struct{}
+
+func (shortSuccessWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
+
+func TestRegressionModuleSuccessWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		out  io.Writer
+		want int
+	}{
+		{name: "successful write", out: io.Discard, want: 0},
+		{name: "write error", out: failWriter{}, want: 1},
+		{name: "short write", out: shortSuccessWriter{}, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(fixtureModel)}, "architecture/designs/0001-start.md": {Data: []byte(fixtureRecord)}}
+			if got := run(t.Context(), []string{"-code=false"}, fsys, ".", testEnv("http://unused.invalid"), tc.out, &stderr); got != tc.want {
+				t.Errorf("run() = %d, want %d", got, tc.want)
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("unexpected diagnostic: %s", stderr.String())
 			}
 		})
 	}

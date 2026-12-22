@@ -1,0 +1,45 @@
+{
+  "version": "1",
+  "units": [
+    {
+      "id": "shop",
+      "repo": "team/shop",
+      "language": "go",
+      "root": "example.org/shop"
+    },
+    {
+      "id": "stock",
+      "repo": "team/stock",
+      "language": "go",
+      "root": "example.org/stock"
+    }
+  ],
+  "interfaces": [
+    {
+      "owner": "stock",
+      "id": "read",
+      "imports": [
+        "example.org/stock/api"
+      ]
+    },
+    {
+      "owner": "stock",
+      "id": "http",
+      "service": "contracts/stock/v1"
+    }
+  ],
+  "permissions": [
+    {
+      "consumer": "shop",
+      "provider": "stock",
+      "interface": "read"
+    }
+  ],
+  "services": [
+    {
+      "consumer": "shop",
+      "provider": "stock",
+      "interface": "http"
+    }
+  ]
+}

@@ -251,7 +251,7 @@ func TestBaseNames(t *testing.T) {
 
 func writeFile(t *testing.T, name, content string) {
 	t.Helper()
-	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(name, []byte(content), 0o600); err != nil { // #nosec G703 -- Test callers supply fixture paths under t.TempDir.
 		t.Fatalf("write %s: %v", name, err)
 	}
 }
@@ -279,5 +279,12 @@ func TestRunCodeLoadError(t *testing.T) {
 	status := run(t.Context(), nil, fsys, t.TempDir(), testEnv("http://unused.invalid"), &out, &errOut)
 	if status != 1 || out.Len() != 0 || !strings.Contains(errOut.String(), "read the go.mod file") {
 		t.Errorf("run() = %d, %q, %q, want a module load error", status, out.String(), errOut.String())
+	}
+}
+
+func TestMainHelpListsSystem(t *testing.T) {
+	status, _, stderr := runCommand(t, []string{"-h"}, nil)
+	if status != 2 || !strings.Contains(stderr, "starchart system") {
+		t.Fatalf("main help omitted system: %s", stderr)
 	}
 }

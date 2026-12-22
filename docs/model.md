@@ -146,3 +146,9 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 | `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. |
 | `1` | Findings or an error on standard error. | An error. The command writes diagnostics to standard error. |
 | `2` | Usage error or a request for help. | Usage error or a request for help. |
+
+## System interface checks
+
+Each module keeps its own model and check result.
+Use [the system command](check-system.md) to compare reports from separate units.
+A system permission cannot suppress a local finding.

@@ -1,0 +1,80 @@
+exitcode 2 starchart system -help
+stderr 'Exit 0:'
+! stdout .
+exitcode 1 starchart system -model system.yaml -format json
+stdout 'missing-report'
+stdout 'missing-expectation'
+! stderr .
+exitcode 1 starchart system -model invalid.yaml -format json
+stdout 'invalid-model'
+! stderr .
+exitcode 1 starchart system -model ../secret -format json
+stdout 'input-error'
+! stdout secret
+! stderr .
+exitcode 1 starchart system -model system.yaml -format json -bind '{"consumer":"shop","consumer":"stock"}'
+stdout 'invalid-binding'
+! stderr .
+# Stale provider evidence cannot produce success.
+exitcode 1 starchart system -model system.yaml -report shop=consumer.json -report stock=provider.json -expect shop=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -expect stock=cccccccccccccccccccccccccccccccccccccccc
+stdout 'revision-mismatch'
+! stderr .
+
+-- system.yaml --
+{
+  "version": "1",
+  "units": [
+    {
+      "id": "shop",
+      "repo": "team/shop",
+      "language": "go",
+      "root": "example.org/shop"
+    },
+    {
+      "id": "stock",
+      "repo": "team/stock",
+      "language": "go",
+      "root": "example.org/stock"
+    }
+  ],
+  "interfaces": [
+    {
+      "owner": "stock",
+      "id": "read",
+      "imports": [
+        "example.org/stock/api"
+      ]
+    },
+    {
+      "owner": "stock",
+      "id": "http",
+      "service": "contracts/stock/v1"
+    }
+  ],
+  "permissions": [
+    {
+      "consumer": "shop",
+      "provider": "stock",
+      "interface": "read"
+    }
+  ],
+  "services": [
+    {
+      "consumer": "shop",
+      "provider": "stock",
+      "interface": "http"
+    }
+  ]
+}
+-- invalid.yaml --
+version: "1"
+units: []
+interfaces: []
+permissions: []
+services: []
+
+-- consumer.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "shop", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": {"language": "go", "goos": "linux", "goarch": "amd64", "tags": [], "cgo": false, "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": [{"source": "example.org/shop", "target": "example.org/stock/api", "site": {"path": "main.go", "line": 8, "column": 2}, "resolution": {"kind": "go", "module": "example.org/stock", "version": "v1.2.0", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}]}
+
+-- provider.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "stock", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "scope": {"language": "go", "goos": "linux", "goarch": "amd64", "tags": [], "cgo": false, "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": []}

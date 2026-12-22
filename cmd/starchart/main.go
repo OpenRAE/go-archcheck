@@ -69,6 +69,9 @@ type environment struct {
 // returns its exit status. A failed write to the output streams has no
 // recovery, so the exit status alone reports it.
 func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environment, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "system" {
+		return runSystem(ctx, args[1:], dir, stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "reserve" {
 		return runReserve(ctx, args[1:], fsys, env, stdout, stderr)
 	}
@@ -91,7 +94,10 @@ func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environ
 		_, _ = fmt.Fprintf(stderr, "starchart: %d %s\n", len(findings), plural(len(findings), "finding", "findings"))
 		return 1
 	}
-	_, _ = fmt.Fprintln(stdout, "starchart: no findings")
+	n, err := fmt.Fprintln(stdout, "starchart: no findings")
+	if err != nil || n != len("starchart: no findings\n") {
+		return 1
+	}
 	return 0
 }
 
@@ -99,6 +105,10 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 	var opts options
 	flags := flag.NewFlagSet("starchart", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		_, _ = fmt.Fprintln(stderr, "usage: starchart [flags]\n       starchart reserve -repo owner/name -issue N\n       starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...")
+		flags.PrintDefaults()
+	}
 	flags.StringVar(&opts.model, "model", "architecture/model.yaml", "the path of the architecture model")
 	flags.StringVar(&opts.designs, "designs", "architecture/designs", "the directory of the design records")
 	flags.StringVar(&opts.baseModel, "base-model", "", "the path of the model at the base revision")
@@ -111,6 +121,7 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 	if flags.NArg() != 0 || (opts.baseModel == "") != (opts.baseDesigns == "") {
 		_, _ = fmt.Fprintln(stderr, "usage: starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]")
 		_, _ = fmt.Fprintln(stderr, "       "+strings.TrimPrefix(reserveUsage, "usage: "))
+		_, _ = fmt.Fprintln(stderr, "       starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...")
 		return options{}, false
 	}
 	return opts, true

@@ -1,0 +1,38 @@
+{
+  "version": "1",
+  "producer": {
+    "name": "inventory",
+    "version": "0.1.0"
+  },
+  "unit": "shop",
+  "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "scope": {
+    "language": "go",
+    "goos": "linux",
+    "goarch": "amd64",
+    "tags": [],
+    "cgo": false,
+    "tests": true
+  },
+  "coverage": {
+    "status": "complete",
+    "gaps": []
+  },
+  "imports": [
+    {
+      "source": "example.org/shop",
+      "target": "example.org/stock/api",
+      "site": {
+        "path": "main.go",
+        "line": 8,
+        "column": 2
+      },
+      "resolution": {
+        "kind": "go",
+        "module": "example.org/stock",
+        "version": "v1.2.0",
+        "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  ]
+}

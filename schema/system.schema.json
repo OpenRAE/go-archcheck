@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/autarchy-ai/starchart/schema/system.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "1"
+    },
+    "units": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          },
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}(/[a-z][a-z0-9_-]{0,62})*$"
+          },
+          "language": {
+            "enum": [
+              "go",
+              "python"
+            ]
+          },
+          "root": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "id",
+          "repo",
+          "language",
+          "root"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 256
+    },
+    "interfaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          },
+          "imports": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "service": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}(/[a-z][a-z0-9_-]{0,62})*$"
+          }
+        },
+        "required": [
+          "owner",
+          "id"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "imports"
+            ]
+          },
+          {
+            "required": [
+              "service"
+            ]
+          }
+        ]
+      },
+      "minItems": 0
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "consumer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          },
+          "interface": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          }
+        },
+        "required": [
+          "consumer",
+          "provider",
+          "interface"
+        ]
+      },
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "consumer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          },
+          "interface": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          }
+        },
+        "required": [
+          "consumer",
+          "provider",
+          "interface"
+        ]
+      },
+      "minItems": 0,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "version",
+    "units",
+    "interfaces",
+    "permissions",
+    "services"
+  ]
+}

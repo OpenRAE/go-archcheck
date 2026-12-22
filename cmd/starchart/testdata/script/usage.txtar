@@ -1,3 +1,7 @@
+exitcode 2 starchart -h
+stderr 'starchart system'
+exitcode 2 starchart -h
+stderr 'starchart system'
 # A usage error prints the usage and fails.
 exitcode 2 starchart extra
 stderr '^usage: starchart'

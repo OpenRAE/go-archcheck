@@ -1,6 +1,9 @@
 package model
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // FuzzParse checks that Parse never panics, and that it returns exactly one
 // of a model, schema findings or an error. A model then passes Validate and
@@ -26,6 +29,47 @@ func FuzzParse(f *testing.F) {
 			}
 			_ = Validate(m, "model.yaml")
 			_ = m.Structure()
+		}
+	})
+}
+
+func FuzzParseSystem(f *testing.F) {
+	for _, n := range []int{ModelLimit, ModelLimit + 1} {
+		f.Add([]byte(systemFixture + strings.Repeat(" ", n-len(systemFixture))))
+	}
+	f.Add([]byte(systemFixture))
+	f.Add([]byte("version: &v '1'\nunits: *v\n"))
+	f.Add([]byte("{\"version\":\"1\",\"version\":\"1\"}"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		m, err := ParseSystem(data)
+		if err != nil && m != nil {
+			t.Fatal("invalid policy returned a usable model")
+		}
+	})
+}
+func FuzzParseImportReport(f *testing.F) {
+	for _, n := range []int{ReportLimit, ReportLimit + 1} {
+		f.Add([]byte(reportFixture + strings.Repeat(" ", n-len(reportFixture))))
+	}
+	f.Add([]byte(reportFixture))
+	f.Add([]byte("{\"unit\":\"a\",\"\\u0075nit\":\"b\"}"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		r, err := ParseImportReport(data)
+		if err != nil && r != nil {
+			t.Fatal("invalid report returned usable evidence")
+		}
+	})
+}
+func FuzzParseBinding(f *testing.F) {
+	for _, n := range []int{BindingLimit, BindingLimit + 1} {
+		f.Add([]byte(bindingFixture + strings.Repeat(" ", n-len(bindingFixture))))
+	}
+	f.Add([]byte(bindingFixture))
+	f.Add([]byte("{}"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		b, err := ParseBinding(data)
+		if err != nil && b != nil {
+			t.Fatal("invalid binding returned usable evidence")
 		}
 	})
 }
