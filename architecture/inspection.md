@@ -4,6 +4,8 @@ This design specifies the inventory and the import path query in [proposal 0011]
 [Decision 0019](../docs/decisions/0019-starchart.md) gives the command name.
 The [model](model.yaml) gives the component boundaries.
 
+[Semantic evidence](semantic-evidence.md) specifies the two queries that use the same build.
+
 ## Command interface
 
 The command package selects `inspect` before the ordinary flag check.
@@ -15,11 +17,18 @@ The ordinary command and `reserve` keep their flags and exit status.
 The help text is as follows.
 
 ```text
-usage: starchart inspect [-tests] [-json] [-path FROM TO]
-Show the packages and direct imports of one Go build in the current module.
-  -tests  Include separate test variants.
-  -json   Write JSON (inventory version 1 or path version 2).
-  -path   Show one shortest import path and its source sites.
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]
+Inspect one Go build in the current module.
+With no query, show packages and direct imports.
+  -tests               Include separate test variants for inventory, -symbol or -path.
+  -json                Inventory and declaration/type queries write version 1; the path query writes version 2.
+  -symbol selector     Show a declaration and its uses in this module.
+  -type selector       Check the value and pointer against -interface.
+  -interface selector  Select the interface for -type.
+  -path                Show one shortest import path and its source sites.
+Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
+Omit the pointer star. Use -type and -interface together without -tests.
+Use -path alone with two package selectors after all flags.
 Use a package path for production, also with -tests.
 For a test variant, use -tests and PATH:VARIANT:FORTEST.
 Use internal, external or recompiled for VARIANT.
@@ -27,20 +36,22 @@ Use the package path under test for FORTEST.
 FROM must be in the module.
 TO can also be a direct import of any package in the module, except C.
 The search stops at packages outside the inventory.
-A gap identifies data that the Go loader cannot supply.
+A gap identifies a limit of the evidence.
 ```
 
-General help adds the inspection usage line after the flag list.
+General help prints the same first line before the flag list.
 Ordinary error messages stay the same.
-A separate Go `flag.FlagSet` uses `ContinueOnError` and three Boolean flags.
+A separate Go `flag.FlagSet` uses `ContinueOnError`, three Boolean flags and three string flags.
 
-All flags start at false.
-Go flag syntax accepts any flag order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
+All Boolean flags start at false.
+Go flag syntax permits any flag order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
 The last value of each flag applies.
 
 Flag processing stops at `--` or the first operand.
 If `-path` is false, the command accepts no operands.
 If `-path` is true, the command accepts exactly two operands after the flags.
+
+The command rejects `-path` with `-symbol`, `-type` or `-interface` before the load.
 
 The first operand selects the source package.
 The second selects the target package.
@@ -104,11 +115,14 @@ Consumers must check the exit status.
 `code.Inspect(ctx, dir, tests)` gives the command one inventory or an error category.
 `code.InspectPath(ctx, dir, tests, from, to)` accepts two package identities.
 It gives the command one path report or an error category.
-Both operations use the same load and validation functions.
+
+All inspection operations use `loadInspection` for one load and validation path.
+The loader accepts optional path evidence and retains typed packages for semantic queries.
+
 The command owns the interrupt context, flags, streams and both report formats.
 
 The code package owns Go types and file positions.
-The command receives no loader objects.
+The command receives only report data or an error category.
 
 The loader uses `modulePath` and the physical absolute root directory.
 The shared load function accepts a `packages.Config` and patterns.

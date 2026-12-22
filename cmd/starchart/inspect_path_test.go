@@ -298,7 +298,7 @@ func TestInspectionPathOutputErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var out, errOut bytes.Buffer
-	if status := writeInspectionPath(ctx, exampleInspectionPath(), true, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: inspection canceled\n" {
+	if status := writeInspection(ctx, func(w io.Writer) error { return renderInspectionPath(w, exampleInspectionPath(), true) }, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: inspection canceled\n" {
 		t.Fatalf("pre-output cancellation = %d %q %q", status, out.String(), errOut.String())
 	}
 }
@@ -312,7 +312,7 @@ func checkInspectionPathFailedWrites(t *testing.T, format bool) {
 		}
 		for _, w := range []io.Writer{failWriter{}, shortInspectWriter{}} {
 			var errOut bytes.Buffer
-			if status := writeInspectionPath(t.Context(), r, format, w, &errOut); status != 1 || errOut.String() != "starchart inspect: cannot write report\n" {
+			if status := writeInspection(t.Context(), func(w io.Writer) error { return renderInspectionPath(w, r, format) }, w, &errOut); status != 1 || errOut.String() != "starchart inspect: cannot write report\n" {
 				t.Fatalf("failed output = %d %q", status, errOut.String())
 			}
 		}
@@ -339,7 +339,7 @@ func TestInspectionPathCompleteOutput(t *testing.T) {
 		}
 		for _, format := range []bool{false, true} {
 			var out, errOut bytes.Buffer
-			if status := writeInspectionPath(t.Context(), r, format, &out, &errOut); status != 0 || errOut.Len() != 0 || !strings.HasSuffix(out.String(), "\n") {
+			if status := writeInspection(t.Context(), func(w io.Writer) error { return renderInspectionPath(w, r, format) }, &out, &errOut); status != 0 || errOut.Len() != 0 || !strings.HasSuffix(out.String(), "\n") {
 				t.Fatalf("complete output = %d %q %q", status, out.String(), errOut.String())
 			}
 			if format && !strings.HasSuffix(out.String(), `"steps":[]}`+"\n") {

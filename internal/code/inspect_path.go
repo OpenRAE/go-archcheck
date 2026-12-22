@@ -48,7 +48,7 @@ func InspectPath(ctx context.Context, dir string, tests bool, from, to Inspectio
 
 func inspectPathWithLoader(ctx context.Context, dir string, tests bool, from, to InspectionSelector, query inspectionLoader) (InspectionPath, error) {
 	evidence := inspectionEvidence{sources: make(map[*packages.Package]InspectionSelector)}
-	inventory, err := inspectWithEvidence(ctx, dir, tests, query, &evidence)
+	build, err := loadInspection(ctx, dir, tests, true, query, &evidence)
 	if err != nil {
 		return InspectionPath{}, err
 	}
@@ -67,7 +67,7 @@ func inspectPathWithLoader(ctx context.Context, dir string, tests bool, from, to
 	if err != nil {
 		return InspectionPath{}, err
 	}
-	return InspectionPath{Version: "2", Scope: inventory.Scope, Gaps: inventory.Gaps, From: graph.endpoints[from], To: target, Found: found, Steps: steps}, nil
+	return InspectionPath{Version: "2", Scope: build.report.Scope, Gaps: build.report.Gaps, From: graph.endpoints[from], To: target, Found: found, Steps: steps}, nil
 }
 
 type inspectionPredecessor struct {

@@ -84,8 +84,32 @@ Use a stable checkout and a trusted Go installation.
 Go can run build tools, update caches and contact dependency services.
 For untrusted builds, use an isolated job without credentials and with restricted network access.
 
-Reports disclose package names, module paths and relative file names.
-Control access to the reports.
+### Trace a declaration
+
+Replace `example.com/app` with the import path of the package that declares the name.
+Select a package function or a declared method.
+
+```sh
+starchart inspect -symbol example.com/app.Start
+starchart inspect -tests -json -symbol example.com/app.Server.Serve
+```
+
+Read each reference's `use` and `from` fields.
+Use the [query reference](model.md#declaration-and-type-queries) to interpret calls, values, unknown targets and gaps.
+It also defines selector errors and report disclosure.
+
+### Check a type against an interface
+
+Select both names in the same production build.
+For example, check a type in your module against a standard-library interface.
+
+```sh
+starchart inspect -type example.com/app.Buffer -interface io.Writer
+starchart inspect -json -type example.com/app.Buffer -interface io.Writer
+```
+
+Read `value` and `pointer` separately.
+Use the [comparison contract](model.md#declaration-and-type-queries) to interpret false and unknown results.
 
 ### Follow an import path
 

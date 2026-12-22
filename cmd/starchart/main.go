@@ -5,7 +5,7 @@
 //	starchart [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
 //	starchart view [-model path] [-format html|json]
 //	starchart reserve -repo owner/name -issue N [-designs dir]
-//	starchart inspect [-tests] [-json] [-path FROM TO]
+//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]
 //	starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...
 //
 // The command checks the model, design records, and Go packages. The
@@ -21,14 +21,20 @@
 // The reserve command uses GH_TOKEN to create a reservation tag in GitHub.
 // The token needs write access to the repository contents.
 //
-// The inspect command reports the packages and direct imports of one Go build
-// without an architecture model. The -tests flag includes separate test
-// variants, and -json selects the versioned JSON report instead of text.
+// The inspect command reports packages and direct imports of one Go build
+// without an architecture model.
+// Use -symbol to select a declaration and its module uses. Use -type with
+// -interface to check value and pointer satisfaction.
+//
+// See docs/model.md for selectors, report fields, evidence limits and diagnostics.
+//
+// The -tests flag includes separate test variants, and -json selects JSON.
 // The -path flag requires two exact package selectors and shows one shortest
 // directed import path with a physical source site per step. Production uses
 // a package path; test variants use PATH:VARIANT:FORTEST with -tests.
-// Inventory JSON has version 1; path JSON has version 2. External packages
-// can terminate a path but cannot supply outgoing edges.
+//
+// Inventory and declaration/type JSON have version 1; path JSON has version 2.
+// External packages can terminate a path but cannot supply outgoing edges.
 //
 // The check exits with status 0 when it has no findings. It exits with
 // status 1 when it reports findings or an error. The reserve command exits

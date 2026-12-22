@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"go/token"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -73,60 +72,11 @@ func Inspect(ctx context.Context, dir string, tests bool) (Inspection, error) {
 type inspectionLoader func(*packages.Config, ...string) ([]*packages.Package, error)
 
 func inspectWithLoader(ctx context.Context, dir string, tests bool, query inspectionLoader) (Inspection, error) {
-	return inspectWithEvidence(ctx, dir, tests, query, nil)
-}
-
-func inspectWithEvidence(ctx context.Context, dir string, tests bool, query inspectionLoader, evidence *inspectionEvidence) (Inspection, error) {
-	if err := ctx.Err(); err != nil {
-		return Inspection{}, err
-	}
-	mod, err := modulePath(dir)
-	if err != nil || !inspectionPath(mod) {
-		return Inspection{}, ErrInspectionRoot
-	}
-	root, err := filepath.Abs(dir)
-	if err != nil {
-		return Inspection{}, ErrInspectionRoot
-	}
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return Inspection{}, ErrInspectionRoot
-	}
-	env := append(os.Environ(), "GOPACKAGESDRIVER=off")
-	if err = checkBuildFlags(ctx, env); err != nil {
-		if ctx.Err() != nil {
-			return Inspection{}, ctx.Err()
-		}
-		return Inspection{}, ErrInspectionLoad
-	}
-	config := packages.Config{Context: ctx, Dir: root, Env: env, Tests: tests, Mode: packages.LoadAllSyntax | packages.NeedModule | packages.NeedForTest}
-	roots, err := query(&config, "./...")
-	if ctx.Err() != nil {
-		return Inspection{}, ctx.Err()
-	}
-	if err != nil {
-		return Inspection{}, ErrInspectionLoad
-	}
-	if err = inspectionRoots(roots); err != nil {
-		return Inspection{}, err
-	}
-	r := Inspection{Version: "1", Scope: inspectionScope(mod, tests, env), Gaps: []string{}, Packages: []InspectionPackage{}}
-	graph, err := inspectionGraph(ctx, roots)
+	build, err := loadInspection(ctx, dir, tests, true, query, nil)
 	if err != nil {
 		return Inspection{}, err
 	}
-	standard, err := standardPackages(ctx, config, graph, query)
-	if err != nil {
-		return Inspection{}, err
-	}
-	r.Packages, err = inspectionEntries(ctx, graph, root, mod, tests, standard, evidence)
-	if err != nil {
-		return Inspection{}, err
-	}
-	if err = finishInspection(&r); err != nil {
-		return Inspection{}, err
-	}
-	return r, nil
+	return build.report, nil
 }
 
 func inspectionGraph(ctx context.Context, roots []*packages.Package) ([]*packages.Package, error) {
@@ -199,12 +149,12 @@ func inspectionPath(value string) bool {
 	return value != "" && utf8.ValidString(value) && path.Clean(value) == value && !strings.HasPrefix(value, ".") && !strings.HasPrefix(value, "/") && !strings.ContainsAny(value, "\\:\x00\r\n\t ")
 }
 
-func inspectionEntries(ctx context.Context, graph []*packages.Package, root, mod string, tests bool, standard map[string]string, evidence *inspectionEvidence) ([]InspectionPackage, error) {
+func inspectionEntries(ctx context.Context, graph []*packages.Package, root, mod string, tests bool, standard map[string]string, evidence *inspectionEvidence) ([]inspectedPackage, error) {
 	companions, err := inspectionCompanions(ctx, graph)
 	if err != nil {
 		return nil, err
 	}
-	entries := []InspectionPackage{}
+	entries := []inspectedPackage{}
 	identities := make(map[[3]string]bool)
 	for _, p := range graph {
 		if err := ctx.Err(); err != nil {
@@ -230,7 +180,7 @@ func inspectionEntries(ctx context.Context, graph []*packages.Package, root, mod
 		}
 		identities[key] = true
 		evidence.recordPackage(p, entry, companions)
-		entries = append(entries, entry)
+		entries = append(entries, inspectedPackage{pkg: p, report: entry})
 	}
 	return entries, nil
 }
