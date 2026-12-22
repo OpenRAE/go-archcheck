@@ -8,12 +8,12 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/google/go-cmp/cmp"
-	"go.yaml.in/yaml/v3"
 
 	"github.com/autarchy-ai/starchart/internal/finding"
 	"github.com/autarchy-ai/starchart/internal/model"
@@ -302,25 +302,45 @@ func TestViewFindingLayoutAndUntrustedPath(t *testing.T) {
 
 func validReportModel(t *testing.T) (*model.Model, []byte) {
 	t.Helper()
-	m := populatedReportModel()
-	for i := range m.Containers {
-		m.Containers[i].Description = "Container description"
-		m.Containers[i].Technology = "Go"
-	}
-	m.Layers[1].Description = "API layer"
-	m.Components[1].Description = "API component"
-	// Include identical parallel declarations as well as a distinct parallel row.
-	m.Relationships[3].To = "other"
-	m.Relationships = append(m.Relationships, m.Relationships[0])
-	for i := range m.Relationships {
-		if m.Relationships[i].Technology == "" {
-			m.Relationships[i].Technology = "HTTP"
-		}
-	}
-	data, err := yaml.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := []byte(`version: 1
+module: example.com/m
+system:
+  id: m
+  name: 'M <img src="https://invalid.example/label" onerror="alert(1)">'
+  description: "<script>alert(1)</script> \u65e5\u672c\u8a9e"
+people:
+  - {id: user, name: User, description: A user.}
+external_systems:
+  - {id: ext, name: External, description: Outside.}
+containers:
+  - {id: app, name: App, description: Container description, technology: Go}
+  - {id: other, name: Other, description: Container description, technology: Go}
+  - {id: alone, name: Alone, description: Container description, technology: Go}
+layers:
+  - id: core
+    directory: internal/core
+    description: Core
+    isolated: true
+    uses: [api]
+    external: [{path: example.org/lib/..., reason: Parse}]
+  - {id: api, directory: api, description: API layer, uses: [], external: []}
+components:
+  - id: core
+    description: Worker
+    packages: [example.com/m/internal/core/...]
+    containers: [app, other]
+    depends_on: [api]
+    modules: [example.org/lib]
+  - {id: api, description: API component, packages: [example.com/m/api], containers: [app]}
+relationships:
+  - {from: user, to: app, description: first, technology: HTTP}
+  - {from: app, to: ext, description: second, technology: HTTP}
+  - {from: user, to: app, description: parallel, technology: HTTP}
+  - {from: app, to: other, description: self, technology: HTTP}
+  - {from: user, to: app, description: first, technology: HTTP}
+test_modules: []
+rules: []
+`)
 	parsed, findings, err := model.Parse(data, "model.yaml")
 	if err != nil || len(findings) != 0 {
 		t.Fatalf("parse: %v %v", err, findings)
@@ -504,7 +524,7 @@ func TestViewHTMLJSONReferences(t *testing.T) {
 }
 
 func TestViewStdoutTerminalControls(t *testing.T) {
-	m, _ := validReportModel(t)
+	m, data := validReportModel(t)
 	text := "Readable \u65e5\u672c\u8a9e <tag> & \t\n\r" + terminalControls() + " end"
 	m.System.Name, m.System.Description = text, text
 	m.People[0].Name, m.People[0].Description = text, text
@@ -513,10 +533,19 @@ func TestViewStdoutTerminalControls(t *testing.T) {
 	m.Layers[0].Description, m.Layers[0].External[0].Reason = text, text
 	m.Components[0].Description = text
 	m.Relationships[0].Description, m.Relationships[0].Technology = text, text
-	data, err := yaml.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Escape all control characters for YAML, including C1 controls.
+	value := strconv.QuoteToASCII(text)
+	data = []byte(strings.NewReplacer(
+		`'M <img src="https://invalid.example/label" onerror="alert(1)">'`, value,
+		`"<script>alert(1)</script> \u65e5\u672c\u8a9e"`, value,
+		"name: User, description: A user.", "name: "+value+", description: "+value,
+		"name: External, description: Outside.", "name: "+value+", description: "+value,
+		"name: App, description: Container description, technology: Go", "name: "+value+", description: "+value+", technology: "+value,
+		"description: Core", "description: "+value,
+		"reason: Parse", "reason: "+value,
+		"description: Worker", "description: "+value,
+	).Replace(string(data)))
+	data = []byte(strings.Replace(string(data), "description: first, technology: HTTP", "description: "+value+", technology: "+value, 1))
 	for _, format := range []string{"html", "json"} {
 		t.Run(format, func(t *testing.T) {
 			status, out, stderr := runCommand(t, []string{"view", "-format", format}, fstest.MapFS{"architecture/model.yaml": {Data: data}})
