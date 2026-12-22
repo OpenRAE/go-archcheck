@@ -4,6 +4,8 @@ This design specifies the inventory in [proposal 0011](../docs/decisions/0011-se
 [Decision 0019](../docs/decisions/0019-starchart.md) gives the command name.
 The [model](model.yaml) gives the component boundaries.
 
+[Semantic evidence](semantic-evidence.md) specifies the two queries that use the same build.
+
 ## Command interface
 
 The command package selects `inspect` before the ordinary flag check.
@@ -15,19 +17,27 @@ The ordinary command and `reserve` keep their flags and exit status.
 The help text is as follows.
 
 ```text
-usage: starchart inspect [-tests] [-json]
-Show the packages and direct imports of one Go build in the current module.
-  -tests  Include separate test variants.
-  -json   Write JSON version 1 instead of text.
-A gap identifies data that the Go loader cannot supply.
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]
+Inspect one Go build in the current module.
+With no query, show packages and direct imports.
+  -tests               Include separate test variants for inventory or -symbol.
+  -json                Write JSON version 1 instead of text.
+  -symbol selector     Show a declaration and its uses in this module.
+  -type selector       Check the value and pointer against -interface.
+  -interface selector  Select the interface for -type.
+Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
+Omit the pointer star. Use -type and -interface together without -tests.
+A gap identifies a limit of the evidence.
 ```
 
-General help adds the inspection usage line after the flag list.
+General help adds the first line after the flag list.
+Seven spaces replace `usage: ` in general help.
 Ordinary error messages stay the same.
-A separate Go `flag.FlagSet` uses `ContinueOnError` and two Boolean flags.
 
-Both flags start at false.
-Go flag syntax permits either order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
+A separate Go `flag.FlagSet` uses `ContinueOnError`, two Boolean flags and three string flags.
+
+Both Boolean flags start at false.
+Go flag syntax permits any flag order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
 The last value of each flag applies.
 
 A final `--` ends flag processing.
@@ -39,8 +49,8 @@ It sends the help text to standard error on `flag.ErrHelp` (`-h` or `-help`).
 For other usage errors it sends `starchart inspect: invalid arguments` and then the help text.
 Both cases give status 2.
 
-Only a complete inventory goes to standard output.
-Status 0 indicates a complete inventory, including an empty selection.
+Only a complete report goes to standard output.
+Status 0 includes an empty inventory.
 The command sends one diagnostic line to standard error for an operational error.
 
 Each line starts with `starchart inspect: `.
@@ -68,7 +78,7 @@ Consumers must check the exit status.
 The command owns the interrupt context, flags, streams and both report formats.
 
 The code package owns Go types and file positions.
-Only the inventory crosses this interface.
+The command receives only report data or an error category.
 
 The loader uses `modulePath` and the physical absolute root directory.
 The shared load function accepts a `packages.Config` and patterns.

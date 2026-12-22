@@ -122,7 +122,7 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 ```sh
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
 starchart reserve -repo owner/name -issue N [-designs dir]
-starchart inspect [-tests] [-json]
+starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]
 ```
 
 All forms use the module root as the working directory.
@@ -144,13 +144,13 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 
 | Exit status | Check | Reserve | Inspect |
 | --- | --- | --- | --- |
-| `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. | A complete inventory on standard output. |
+| `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. | A complete report on standard output. |
 | `1` | Findings or an error on standard error. | An error. The command writes diagnostics to standard error. | A fixed diagnostic on standard error. |
 | `2` | Usage error or a request for help. | Usage error or a request for help. | Usage error or a request for help. |
 
 ## Inspection
 
-`starchart inspect [-tests] [-json]` reads one active build without an architecture model or design records.
+`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]` reads one active build without an architecture model or design records.
 It preserves the build environment and disables external package drivers.
 It does not combine files from other targets as the ordinary checker does.
 
@@ -158,19 +158,27 @@ It does not combine files from other targets as the ordinary checker does.
 | --- | --- | --- |
 | `-tests` | `false` | Include separate test variants. |
 | `-json` | `false` | Write compact JSON version `"1"` instead of text. |
+| `-symbol` | Empty | Select a declaration and its uses in this module. |
+| `-type` | Empty | Select the type for an interface check. Requires `-interface`. |
+| `-interface` | Empty | Select the interface for `-type`. |
 
-Both flags accept explicit Boolean values, either order, one or two hyphens, and repetition.
+Both Boolean flags accept explicit values.
+All flags accept either order, one or two hyphens, and repetition.
 The last value applies.
 
 A final `--` ends flag processing.
 No operands or other options are valid.
 `-h` and `-help` write help to standard error and give status `2`.
 
-Both formats use the same sorted inventory and end each line with a line feed.
+Both formats use the same sorted evidence and end each line with a line feed.
 Text fields use JSON escaping.
+
+With no query flag, the inventory contract stays the same.
+It has no `query` field.
 
 JSON fields are mandatory.
 Empty collections are arrays and unknown values are `null`.
+The JSON version is independent of the model version.
 
 | Report element | Fields |
 | --- | --- |
@@ -183,6 +191,7 @@ Empty collections are arrays and unknown values are `null`.
 `goVersion` and `tags` are unknown.
 `goos` and `goarch` report only validated explicit environment settings after a successful load.
 `cgo` reports an explicit `CGO_ENABLED` value of `0` or `1`, or a selected source import of `C`.
+Unknown settings do not prove that two builds agree.
 
 Unknown scope fields add their names to `gaps`.
 Unknown ownership adds `module`, and an unavailable physical source location adds `site`.
@@ -212,7 +221,9 @@ Compiler-generated inputs that are absent from the source file list are excluded
 
 Import kinds are `main`, `dependency`, `standard`, `cgo` and `unknown`.
 Dependencies include other workspace modules.
+
 Replacements retain the original module identity: `replacement` is `none`, `local` or `module`.
+Reports exclude replacement directories.
 
 Unknown ownership has a null module and replacement.
 Standard and cgo imports have a null module and replacement `none`.
@@ -230,3 +241,151 @@ Operational diagnostics exclude raw errors and arguments.
 An output error can leave part of a report, so consumers must check the exit status.
 
 See [safe operation](check-module.md#inspect-the-current-build) before inspecting an untrusted build.
+Inventory reports disclose package names, module paths and relative file names, so control access to them.
+
+### Declaration and type queries
+
+A selector is `import/path.Name`.
+Only `-symbol` also accepts `import/path.Receiver.Method`.
+Use Go identifiers, including private names.
+
+Do not use `_`, a pointer star or type arguments.
+A package member cannot have the name `init`.
+A method can.
+
+A dot in an import path can give two symbol candidates.
+The build must identify one declaration by path, kind, receiver and name.
+Different declarations give an ambiguity error.
+
+Matching test variants retain separate results, even at the same source site.
+
+String flag values can follow a space or `=`.
+Empty selectors, operands, mixed queries and incomplete comparison pairs give status `2` before loading.
+Use `-type` and `-interface` together with tests disabled.
+
+The final value `-tests=false` is permitted.
+
+The symbol query accepts package functions, variables, constants, types and aliases.
+It also accepts explicit concrete methods and explicit interface methods.
+It excludes local objects, fields, promoted declarations and inherited interface members.
+
+It rejects selectors that use an alias as a receiver.
+
+A method declared through an alias belongs to the named base type.
+Use that base type in the selector.
+The declaration and its enclosing `from` context use the base type as the receiver.
+
+Promoted uses refer to the actual declaring receiver.
+Generic uses refer to the original declaration, without type arguments in the report.
+
+Each reference uses typed object identity and an original module source file.
+Its site points to the identifier, with the physical coordinates defined above.
+A dependency or standard-library declaration has a null site and adds `site` to `gaps`.
+
+References from dependencies stay out of the report.
+
+| `use` | Evidence |
+| --- | --- |
+| `call` | A direct function or concrete method call that `StaticCallee` resolves |
+| `dynamic-call` | A call through the selected function variable or interface member with an unknown runtime target |
+| `value` | A function, concrete method or interface member used as a value |
+| `reference` | Another use of a variable, constant or type, including a conversion |
+
+A stored function value does not prove a later call to the original function.
+Deferred calls and goroutines use the same rules.
+The nearest function or method declaration supplies `from`, including inside function literals.
+
+Name sites distinguish repeated `init` functions.
+An initializer outside a function uses `package`, including its function literals.
+
+The comparison keeps both selected names, including aliases.
+It checks value and pointer satisfaction separately with `types.Implements` in one production build.
+False is a complete answer.
+
+Unresolved type parameters or an interface that is not a method set give two null results and the gap `types`.
+An invalid or incomplete type stops the query, even for an empty interface.
+Satisfaction proves no call or runtime target.
+
+Original cgo files without typed original syntax add `syntax` and supply no references.
+Declarations available only in compiler-generated inputs have a null site and add `site`.
+An empty reference list with `syntax` cannot prove absence of uses in those files.
+
+Each query has its own version `"1"` schema, identified by `query` and `version`.
+All fields are mandatory, in the order below.
+The common encoding and scope rules above apply.
+
+| Report element | Fields in order |
+| --- | --- |
+| Symbol report | `version`, `query` (`"symbol"`), `scope`, `gaps`, `results` |
+| Result | `declaration`, `references` |
+| Comparison report | `version`, `query` (`"implements"`), `scope`, `gaps`, `type`, `interface`, `value`, `pointer` |
+| Declaration | `package`, `kind`, `receiver`, `name`, `site` |
+| Identity | `path`, `variant`, `forTest` |
+| Site | `file`, `line`, `column` |
+| Reference | `package`, `site`, `use`, `from` |
+| From | `kind`, `receiver`, `name`, `line`, `column` |
+
+Declaration kinds are `func`, `var`, `const`, `type`, `method` and `interface-method`.
+Only methods and interface members have a non-null receiver.
+Both comparison operands have kind `type`.
+
+`value` and `pointer` are Boolean or null.
+
+The `from` kind is `func`, `method` or `package`.
+For `package`, all other `from` fields are null.
+Functions and methods have a name, line and column.
+
+Only a method has a non-null receiver.
+
+Results sort by declaration identity, kind, receiver, name and site.
+References sort by identity, site, use and all `from` fields in schema order.
+Identities and sites compare in schema order, with the string, number and null rules above.
+
+Equal records keep their multiplicity.
+Gaps are unique and sorted.
+
+Both text queries start with these lines.
+Each placeholder is the compact JSON value of its field.
+
+```text
+query <query> version=<version>
+scope <module> go=<goVersion> goos=<goos> goarch=<goarch> tags=<tags> cgo=<cgo> tests=<tests>
+gaps <gaps>
+```
+
+A symbol result uses these lines, with one reference line for each use.
+
+```text
+declaration <package> <kind> <receiver> <name> <site>
+  reference <package> <site> <use> from=<from>
+```
+
+A comparison uses these lines.
+
+```text
+type <type>
+interface <interface>
+value <value> pointer <pointer>
+```
+
+A valid selection with no uses gives status `0` and `references: []`.
+Unsupported comparisons also give status `0` with the explicit gap.
+The following selection errors give status `1` and no report.
+
+Each diagnostic starts with `starchart inspect: ` and ends with a line feed.
+
+| Condition | Diagnostic |
+| --- | --- |
+| No declaration, or a non-type for `-type` | `no matching declaration in the active build` |
+| Different declarations match | `ambiguous declaration` |
+| A selected interface name is not an interface | `interface selector names no interface` |
+
+The type resolves before the interface.
+Missing required semantic evidence uses `incomplete package inventory`.
+Common load, cancellation and write rules stay the same.
+
+Reports disclose private names, receivers, source sites, uses, enclosing declarations and satisfaction results.
+They exclude source bodies, signatures, constant values, type arguments, environment values and absolute host paths.
+Control access to both formats.
+
+The queries keep no persistent index and make no call graph.

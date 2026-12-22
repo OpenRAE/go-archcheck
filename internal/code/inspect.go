@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"go/token"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -73,56 +72,11 @@ func Inspect(ctx context.Context, dir string, tests bool) (Inspection, error) {
 type inspectionLoader func(*packages.Config, ...string) ([]*packages.Package, error)
 
 func inspectWithLoader(ctx context.Context, dir string, tests bool, query inspectionLoader) (Inspection, error) {
-	if err := ctx.Err(); err != nil {
-		return Inspection{}, err
-	}
-	mod, err := modulePath(dir)
-	if err != nil || !inspectionPath(mod) {
-		return Inspection{}, ErrInspectionRoot
-	}
-	root, err := filepath.Abs(dir)
-	if err != nil {
-		return Inspection{}, ErrInspectionRoot
-	}
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return Inspection{}, ErrInspectionRoot
-	}
-	env := append(os.Environ(), "GOPACKAGESDRIVER=off")
-	if err = checkBuildFlags(ctx, env); err != nil {
-		if ctx.Err() != nil {
-			return Inspection{}, ctx.Err()
-		}
-		return Inspection{}, ErrInspectionLoad
-	}
-	config := packages.Config{Context: ctx, Dir: root, Env: env, Tests: tests, Mode: packages.LoadAllSyntax | packages.NeedModule | packages.NeedForTest}
-	roots, err := query(&config, "./...")
-	if ctx.Err() != nil {
-		return Inspection{}, ctx.Err()
-	}
-	if err != nil {
-		return Inspection{}, ErrInspectionLoad
-	}
-	if err = inspectionRoots(roots); err != nil {
-		return Inspection{}, err
-	}
-	r := Inspection{Version: "1", Scope: inspectionScope(mod, tests, env), Gaps: []string{}, Packages: []InspectionPackage{}}
-	graph, err := inspectionGraph(ctx, roots)
+	build, err := loadInspection(ctx, dir, tests, true, query)
 	if err != nil {
 		return Inspection{}, err
 	}
-	standard, err := standardPackages(ctx, config, graph, query)
-	if err != nil {
-		return Inspection{}, err
-	}
-	r.Packages, err = inspectionEntries(ctx, graph, root, mod, tests, standard)
-	if err != nil {
-		return Inspection{}, err
-	}
-	if err = finishInspection(&r); err != nil {
-		return Inspection{}, err
-	}
-	return r, nil
+	return build.report, nil
 }
 
 func inspectionGraph(ctx context.Context, roots []*packages.Package) ([]*packages.Package, error) {
@@ -159,17 +113,8 @@ func inspectPackage(p *packages.Package, root, mod string, standard map[string]s
 	if !token.IsIdentifier(p.Name) || (!inspectionPath(p.PkgPath) || (p.ForTest != "" && !inspectionPath(p.ForTest))) || len(p.GoFiles) == 0 || p.Module.Error != nil {
 		return InspectionPackage{}, ErrInspectionIncomplete
 	}
-	entry := InspectionPackage{Path: p.PkgPath, Name: p.Name, Variant: "production", Files: []InspectionFile{}}
-	if p.ForTest != "" {
-		entry.ForTest = &p.ForTest
-		entry.Variant = "recompiled"
-		if p.PkgPath == p.ForTest {
-			entry.Variant = "internal"
-		}
-		if p.PkgPath == p.ForTest+"_test" && externalTestFiles(p) && companions[p.ForTest+"\x00"+p.Dir] {
-			entry.Variant = "external"
-		}
-	}
+	identity := inspectionIdentity(p, companions)
+	entry := InspectionPackage{Path: identity.Path, Name: p.Name, Variant: identity.Variant, ForTest: identity.ForTest, Files: []InspectionFile{}}
 	for _, name := range p.GoFiles {
 		file, err := inspectFile(p, name, root, mod, standard)
 		if err != nil {
@@ -193,12 +138,12 @@ func inspectionPath(value string) bool {
 	return value != "" && utf8.ValidString(value) && path.Clean(value) == value && !strings.HasPrefix(value, ".") && !strings.HasPrefix(value, "/") && !strings.ContainsAny(value, "\\:\x00\r\n\t ")
 }
 
-func inspectionEntries(ctx context.Context, graph []*packages.Package, root, mod string, tests bool, standard map[string]string) ([]InspectionPackage, error) {
+func inspectionEntries(ctx context.Context, graph []*packages.Package, root, mod string, tests bool, standard map[string]string) ([]inspectedPackage, error) {
 	companions, err := inspectionCompanions(ctx, graph)
 	if err != nil {
 		return nil, err
 	}
-	entries := []InspectionPackage{}
+	entries := []inspectedPackage{}
 	identities := make(map[[3]string]bool)
 	for _, p := range graph {
 		if err := ctx.Err(); err != nil {
@@ -223,7 +168,7 @@ func inspectionEntries(ctx context.Context, graph []*packages.Package, root, mod
 			return nil, ErrInspectionIncomplete
 		}
 		identities[key] = true
-		entries = append(entries, entry)
+		entries = append(entries, inspectedPackage{pkg: p, report: entry})
 	}
 	return entries, nil
 }
@@ -272,4 +217,19 @@ func inspectionRoots(roots []*packages.Package) error {
 		}
 	}
 	return nil
+}
+
+func inspectionIdentity(p *packages.Package, companions map[string]bool) InspectionIdentity {
+	entry := InspectionIdentity{Path: p.PkgPath, Variant: "production"}
+	if p.ForTest != "" {
+		entry.ForTest = &p.ForTest
+		entry.Variant = "recompiled"
+		if p.PkgPath == p.ForTest {
+			entry.Variant = "internal"
+		}
+		if p.PkgPath == p.ForTest+"_test" && externalTestFiles(p) && companions[p.ForTest+"\x00"+p.Dir] {
+			entry.Variant = "external"
+		}
+	}
+	return entry
 }

@@ -13,7 +13,7 @@ import (
 	"github.com/autarchy-ai/starchart/internal/code"
 )
 
-const wantInspectHelp = "usage: starchart inspect [-tests] [-json]\nShow the packages and direct imports of one Go build in the current module.\n  -tests  Include separate test variants.\n  -json   Write JSON version 1 instead of text.\nA gap identifies data that the Go loader cannot supply.\n"
+const wantInspectHelp = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]\nInspect one Go build in the current module.\nWith no query, show packages and direct imports.\n  -tests               Include separate test variants for inventory or -symbol.\n  -json                Write JSON version 1 instead of text.\n  -symbol selector     Show a declaration and its uses in this module.\n  -type selector       Check the value and pointer against -interface.\n  -interface selector  Select the interface for -type.\nUse import/path.Name or, for -symbol only, import/path.Receiver.Method.\nOmit the pointer star. Use -type and -interface together without -tests.\nA gap identifies a limit of the evidence.\n"
 
 func TestInspectUsage(t *testing.T) {
 	for _, tc := range []struct {
@@ -41,7 +41,7 @@ func TestInspectUsage(t *testing.T) {
 
 func TestGeneralHelpInspection(t *testing.T) {
 	_, _, errOut := runCommand(t, []string{"-h"}, nil)
-	if !strings.HasSuffix(errOut, "       starchart inspect [-tests] [-json]\n") {
+	if !strings.HasSuffix(errOut, "       starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]\n") {
 		t.Fatalf("help = %q", errOut)
 	}
 }
@@ -134,7 +134,7 @@ func TestInspectionOutputErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var out, errOut bytes.Buffer
-	if status := writeInspection(ctx, emptyInspection(), true, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: inspection canceled\n" {
+	if status := writeInspection(ctx, func(w io.Writer) error { return renderInspection(w, emptyInspection(), true) }, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: inspection canceled\n" {
 		t.Fatalf("cancel = %d, %q, %q", status, out.String(), errOut.String())
 	}
 }
@@ -187,7 +187,7 @@ func TestInspectCommand(t *testing.T) {
 }
 
 func FuzzParseInspect(f *testing.F) {
-	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "\xff"} {
+	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "-symbol=a/b.T.M -tests", "-type=a/b.T -interface=a/b.I -tests=false", "-symbol=", "-symbol=a/b.F -type=a/b.T", "\xff"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {
@@ -210,7 +210,7 @@ func checkInspectionOutputError(t *testing.T, format bool, writer io.Writer, lar
 		r.Scope.Module = strings.Repeat("m", 16000)
 	}
 	var errOut bytes.Buffer
-	status := writeInspection(t.Context(), r, format, writer, &errOut)
+	status := writeInspection(t.Context(), func(w io.Writer) error { return renderInspection(w, r, format) }, writer, &errOut)
 	if status != 1 || errOut.String() != "starchart inspect: cannot write report\n" {
 		t.Fatalf("write = %d, %q", status, errOut.String())
 	}

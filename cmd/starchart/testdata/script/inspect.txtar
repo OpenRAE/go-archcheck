@@ -81,11 +81,17 @@ package "example.com/m/z" "z" "production" null
 -- inventory.json --
 {"version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"packages":[{"path":"example.com/m","name":"m","variant":"production","forTest":null,"files":[{"path":"p.go","imports":[{"path":"example.com/m/z","kind":"main","module":"example.com/m","replacement":"none","line":2,"column":10}]}]},{"path":"example.com/m/z","name":"z","variant":"production","forTest":null,"files":[{"path":"z/z.go","imports":[]}]}]}
 -- help.txt --
-usage: starchart inspect [-tests] [-json]
-Show the packages and direct imports of one Go build in the current module.
-  -tests  Include separate test variants.
-  -json   Write JSON version 1 instead of text.
-A gap identifies data that the Go loader cannot supply.
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]
+Inspect one Go build in the current module.
+With no query, show packages and direct imports.
+  -tests               Include separate test variants for inventory or -symbol.
+  -json                Write JSON version 1 instead of text.
+  -symbol selector     Show a declaration and its uses in this module.
+  -type selector       Check the value and pointer against -interface.
+  -interface selector  Select the interface for -type.
+Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
+Omit the pointer star. Use -type and -interface together without -tests.
+A gap identifies a limit of the evidence.
 -- load-error.txt --
 starchart inspect: check the Go build and its dependencies
 -- alternate.mod --

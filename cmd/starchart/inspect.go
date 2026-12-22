@@ -12,16 +12,25 @@ import (
 	"github.com/autarchy-ai/starchart/internal/code"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]"
 const inspectHelp = inspectUsage + "\n" +
-	"Show the packages and direct imports of one Go build in the current module.\n" +
-	"  -tests  Include separate test variants.\n" +
-	"  -json   Write JSON version 1 instead of text.\n" +
-	"A gap identifies data that the Go loader cannot supply.\n"
+	"Inspect one Go build in the current module.\n" +
+	"With no query, show packages and direct imports.\n" +
+	"  -tests               Include separate test variants for inventory or -symbol.\n" +
+	"  -json                Write JSON version 1 instead of text.\n" +
+	"  -symbol selector     Show a declaration and its uses in this module.\n" +
+	"  -type selector       Check the value and pointer against -interface.\n" +
+	"  -interface selector  Select the interface for -type.\n" +
+	"Use import/path.Name or, for -symbol only, import/path.Receiver.Method.\n" +
+	"Omit the pointer star. Use -type and -interface together without -tests.\n" +
+	"A gap identifies a limit of the evidence.\n"
 
 var errInspectArguments = errors.New("invalid arguments")
 
-type inspectOptions struct{ tests, json bool }
+type inspectOptions struct {
+	tests, json        bool
+	symbol, typ, iface code.Selector
+}
 
 func parseInspect(args []string) (inspectOptions, error) {
 	var opts inspectOptions
@@ -29,6 +38,21 @@ func parseInspect(args []string) (inspectOptions, error) {
 	flags.SetOutput(io.Discard)
 	flags.BoolVar(&opts.tests, "tests", false, "")
 	flags.BoolVar(&opts.json, "json", false, "")
+	flags.Func("symbol", "", func(value string) error {
+		var err error
+		opts.symbol, err = code.ParseSelector(value, true)
+		return err
+	})
+	flags.Func("type", "", func(value string) error {
+		var err error
+		opts.typ, err = code.ParseSelector(value, false)
+		return err
+	})
+	flags.Func("interface", "", func(value string) error {
+		var err error
+		opts.iface, err = code.ParseSelector(value, false)
+		return err
+	})
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return inspectOptions{}, flag.ErrHelp
@@ -36,6 +60,10 @@ func parseInspect(args []string) (inspectOptions, error) {
 		return inspectOptions{}, errInspectArguments
 	}
 	if flags.NArg() != 0 {
+		return inspectOptions{}, errInspectArguments
+	}
+	hasSymbol, hasType, hasInterface := opts.symbol != (code.Selector{}), opts.typ != (code.Selector{}), opts.iface != (code.Selector{})
+	if hasType != hasInterface || (hasType && (hasSymbol || opts.tests)) {
 		return inspectOptions{}, errInspectArguments
 	}
 	return opts, nil
@@ -53,11 +81,11 @@ func runInspect(ctx context.Context, args []string, dir string, stdout, stderr i
 		}
 		return 2
 	}
-	r, err := code.Inspect(ctx, dir, opts.tests)
+	render, err := inspectionRenderer(ctx, dir, opts)
 	if err != nil {
 		return inspectFailure(stderr, inspectionDiagnostic(err))
 	}
-	return writeInspection(ctx, r, opts.json, stdout, stderr)
+	return writeInspection(ctx, render, stdout, stderr)
 }
 
 func inspectionDiagnostic(err error) string {
@@ -68,6 +96,12 @@ func inspectionDiagnostic(err error) string {
 		return code.ErrInspectionRoot.Error()
 	case errors.Is(err, code.ErrInspectionIncomplete):
 		return code.ErrInspectionIncomplete.Error()
+	case errors.Is(err, code.ErrInspectionNoMatch):
+		return code.ErrInspectionNoMatch.Error()
+	case errors.Is(err, code.ErrInspectionAmbiguous):
+		return code.ErrInspectionAmbiguous.Error()
+	case errors.Is(err, code.ErrInspectionInterface):
+		return code.ErrInspectionInterface.Error()
 	default:
 		return code.ErrInspectionLoad.Error()
 	}
@@ -86,12 +120,12 @@ func inspectFailure(stderr io.Writer, message string) int {
 	return 1
 }
 
-func writeInspection(ctx context.Context, r code.Inspection, jsonOutput bool, stdout, stderr io.Writer) int {
+func writeInspection(ctx context.Context, render func(io.Writer) error, stdout, stderr io.Writer) int {
 	if ctx.Err() != nil {
 		return inspectFailure(stderr, "inspection canceled")
 	}
 	w := bufio.NewWriter(stdout)
-	if err := renderInspection(w, r, jsonOutput); err != nil {
+	if err := render(w); err != nil {
 		return inspectFailure(stderr, "cannot write report")
 	}
 	if err := w.Flush(); err != nil {
@@ -104,8 +138,7 @@ func renderInspection(w io.Writer, r code.Inspection, jsonOutput bool) error {
 	if jsonOutput {
 		return json.NewEncoder(w).Encode(r)
 	}
-	s := r.Scope
-	if err := inspectionLine(w, "scope %s go=%s goos=%s goarch=%s tags=%s cgo=%s tests=%s\n", s.Module, s.GoVersion, s.GOOS, s.GOARCH, s.Tags, s.Cgo, s.Tests); err != nil {
+	if err := renderInspectionScope(w, r.Scope); err != nil {
 		return err
 	}
 	if err := inspectionLine(w, "gaps %s\n", r.Gaps); err != nil {
@@ -155,4 +188,8 @@ func inspectionLine(w io.Writer, format string, values ...any) error {
 	}
 	_, err := fmt.Fprintf(w, format, fields...)
 	return err
+}
+
+func renderInspectionScope(w io.Writer, s code.InspectionScope) error {
+	return inspectionLine(w, "scope %s go=%s goos=%s goarch=%s tags=%s cgo=%s tests=%s\n", s.Module, s.GoVersion, s.GOOS, s.GOARCH, s.Tags, s.Cgo, s.Tests)
 }

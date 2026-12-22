@@ -410,29 +410,43 @@ func (b *graphBuilder) add(ctx context.Context, env, patterns []string) error {
 // module root, such as the generated main file of a test binary, is not part
 // of the graph.
 func (b *graphBuilder) addRoots(roots []*packages.Package, modules map[string]string) error {
+	companions := make(map[string]bool, len(roots))
 	for _, p := range roots {
-		owner := cmp.Or(p.ForTest, p.PkgPath)
-		for _, syntax := range p.Syntax {
-			abs := p.Fset.File(syntax.FileStart).Name()
-			name, ok := strings.CutPrefix(abs, b.root+string(filepath.Separator))
-			if !ok {
-				continue
-			}
-			if _, err := sourcePath(b.root, abs); err != nil {
-				return err
-			}
-			name = filepath.ToSlash(name)
-			if b.read[name] {
-				continue
-			}
-			b.read[name] = true
-			gp := b.byPath[owner]
-			if gp == nil {
-				gp = &Package{Path: owner}
-				b.byPath[owner] = gp
-			}
-			gp.Files = append(gp.Files, fileOf(p, syntax, name, modules))
+		companions[p.PkgPath+"\x00"+p.Dir] = true
+	}
+	for _, p := range roots {
+		if syntheticTest(p, true, companions) {
+			continue
 		}
+		if err := b.addPackage(p, modules); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *graphBuilder) addPackage(p *packages.Package, modules map[string]string) error {
+	owner := cmp.Or(p.ForTest, p.PkgPath)
+	for _, syntax := range p.Syntax {
+		abs := p.Fset.File(syntax.FileStart).Name()
+		name, ok := strings.CutPrefix(abs, b.root+string(filepath.Separator))
+		if !ok {
+			continue
+		}
+		if _, err := sourcePath(b.root, abs); err != nil {
+			return err
+		}
+		name = filepath.ToSlash(name)
+		if b.read[name] {
+			continue
+		}
+		b.read[name] = true
+		gp := b.byPath[owner]
+		if gp == nil {
+			gp = &Package{Path: owner}
+			b.byPath[owner] = gp
+		}
+		gp.Files = append(gp.Files, fileOf(p, syntax, name, modules))
 	}
 	return nil
 }

@@ -53,6 +53,8 @@ layers:
     external:
       - path: golang.org/x/tools/go/packages
         reason: The standard loader of Go packages with their types and test variants.
+      - path: golang.org/x/tools/go/types/typeutil
+        reason: StaticCallee identifies direct calls to Go functions and concrete methods.
       - path: golang.org/x/mod/modfile
         reason: Reads the module path from the go.mod file.
   - id: record

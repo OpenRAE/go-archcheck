@@ -55,27 +55,8 @@ To select a target explicitly, set its environment variables before the command.
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 starchart inspect -json
 ```
 
-The default report excludes test files.
-With `-tests`, production packages, internal tests, external tests and recompiled dependencies retain separate identities.
-A source file can occur in more than one variant.
-
-A directory with only test files has no production entry.
-
-Each import gives its target module and physical source location when available.
-Local and versioned replacements retain the original module path.
-Reports exclude replacement directories and absolute source paths.
-
-JSON reports use version `"1"`, independently of the architecture model version.
-Unknown values are `null`.
-The `gaps` list names the missing evidence.
-
-The loader cannot establish the effective Go version or build tags.
-Unknown settings do not prove that two builds agree.
-See the [inspection reference](model.md#inspection) for fields and ordering.
-
-Status `0` means the inventory is complete, including an empty selection or explicit gaps.
-Status `1` means an operational error.
-Status `2` means invalid arguments or help.
+Use `-tests` to include the separate test variants.
+See the [inspection reference](model.md#inspection) for scope, fields, ordering and exit statuses.
 
 Check the status before you use a report.
 A write error can leave partial output.
@@ -84,8 +65,32 @@ Use a stable checkout and a trusted Go installation.
 Go can run build tools, update caches and contact dependency services.
 For untrusted builds, use an isolated job without credentials and with restricted network access.
 
-Reports disclose package names, module paths and relative file names.
-Control access to the reports.
+### Trace a declaration
+
+Replace `example.com/app` with the import path of the package that declares the name.
+Select a package function or a declared method.
+
+```sh
+starchart inspect -symbol example.com/app.Start
+starchart inspect -tests -json -symbol example.com/app.Server.Serve
+```
+
+Read each reference's `use` and `from` fields.
+Use the [query reference](model.md#declaration-and-type-queries) to interpret calls, values, unknown targets and gaps.
+It also defines selector errors and report disclosure.
+
+### Check a type against an interface
+
+Select both names in the same production build.
+For example, check a type in your module against a standard-library interface.
+
+```sh
+starchart inspect -type example.com/app.Buffer -interface io.Writer
+starchart inspect -json -type example.com/app.Buffer -interface io.Writer
+```
+
+Read `value` and `pointer` separately.
+Use the [comparison contract](model.md#declaration-and-type-queries) to interpret false and unknown results.
 
 ## Set up the model
 

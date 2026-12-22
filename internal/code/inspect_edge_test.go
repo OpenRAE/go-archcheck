@@ -60,6 +60,7 @@ func TestInspectTestOnlyDirectories(t *testing.T) {
 func TestInspectOverlay(t *testing.T) {
 	overlayRegression(t, func(t *testing.T, dir string) {
 		t.Helper()
+		checkSemanticBoundary(t, dir, ErrInspectionLoad)
 		r, err := Inspect(t.Context(), dir, false)
 		if !errors.Is(err, ErrInspectionLoad) || !cmp.Equal(r, Inspection{}) {
 			t.Fatalf("inventory=%+v error=%v", r, err)
@@ -124,6 +125,7 @@ func overlayFixture(t *testing.T, saved bool, spelling, quote string) string {
 
 func TestInspectRejectsOutsideSource(t *testing.T) {
 	dir := outsideSourceFixture(t)
+	checkSemanticBoundary(t, dir, ErrInspectionIncomplete)
 	r, err := Inspect(t.Context(), dir, false)
 	if !errors.Is(err, ErrInspectionIncomplete) || !cmp.Equal(r, Inspection{}) {
 		t.Fatalf("inventory=%+v error=%v", r, err)
