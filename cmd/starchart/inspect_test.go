@@ -13,7 +13,7 @@ import (
 	"github.com/autarchy-ai/starchart/internal/code"
 )
 
-const wantInspectHelp = "usage: starchart inspect [-tests] [-json]\nShow the packages and direct imports of one Go build in the current module.\n  -tests  Include separate test variants.\n  -json   Write JSON version 1 instead of text.\nA gap identifies data that the Go loader cannot supply.\n"
+const wantInspectHelp = "usage: starchart inspect [-tests] [-json] [-path FROM TO]\nShow the packages and direct imports of one Go build in the current module.\n  -tests  Include separate test variants.\n  -json   Write JSON (inventory version 1 or path version 2).\n  -path   Show one shortest import path and its source sites.\nUse a package path for production, also with -tests.\nFor a test variant, use -tests and PATH:VARIANT:FORTEST.\nUse internal, external or recompiled for VARIANT.\nUse the package path under test for FORTEST.\nFROM must be in the module.\nTO can also be a direct import of any package in the module, except C.\nThe search stops at packages outside the inventory.\nA gap identifies data that the Go loader cannot supply.\n"
 
 func TestInspectUsage(t *testing.T) {
 	for _, tc := range []struct {
@@ -41,7 +41,7 @@ func TestInspectUsage(t *testing.T) {
 
 func TestGeneralHelpInspection(t *testing.T) {
 	_, _, errOut := runCommand(t, []string{"-h"}, nil)
-	if !strings.HasSuffix(errOut, "       starchart inspect [-tests] [-json]\n") {
+	if !strings.HasSuffix(errOut, "       starchart inspect [-tests] [-json] [-path FROM TO]\n") {
 		t.Fatalf("help = %q", errOut)
 	}
 }
@@ -187,7 +187,7 @@ func TestInspectCommand(t *testing.T) {
 }
 
 func FuzzParseInspect(f *testing.F) {
-	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "\xff"} {
+	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "\xff", "-path example.com/m example.com/m/z", "-tests -path example.com/m:internal:example.com/m example.com/m", "-path ../m example.com/m", "-path example.com/... -overlay=x", "-tests -path m:external: m", "-path=false --", "-path m::n m", "-path m m:production:n"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {

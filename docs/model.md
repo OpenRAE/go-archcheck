@@ -122,7 +122,7 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 ```sh
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
 starchart reserve -repo owner/name -issue N [-designs dir]
-starchart inspect [-tests] [-json]
+starchart inspect [-tests] [-json] [-path FROM TO]
 ```
 
 All forms use the module root as the working directory.
@@ -144,26 +144,29 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 
 | Exit status | Check | Reserve | Inspect |
 | --- | --- | --- | --- |
-| `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. | A complete inventory on standard output. |
+| `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. | A complete inventory or path report on standard output. |
 | `1` | Findings or an error on standard error. | An error. The command writes diagnostics to standard error. | A fixed diagnostic on standard error. |
 | `2` | Usage error or a request for help. | Usage error or a request for help. | Usage error or a request for help. |
 
 ## Inspection
 
-`starchart inspect [-tests] [-json]` reads one active build without an architecture model or design records.
+`starchart inspect [-tests] [-json] [-path FROM TO]` reads one active build without an architecture model or design records.
 It preserves the build environment and disables external package drivers.
 It does not combine files from other targets as the ordinary checker does.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-tests` | `false` | Include separate test variants. |
-| `-json` | `false` | Write compact JSON version `"1"` instead of text. |
+| `-json` | `false` | Write compact JSON: inventory version `"1"` or path version `"2"`. |
+| `-path` | `false` | Show one shortest directed import path with a source site for each step. Requires two selectors. |
 
-Both flags accept explicit Boolean values, either order, one or two hyphens, and repetition.
+All three flags accept explicit Boolean values, any order, one or two hyphens, and repetition.
 The last value applies.
 
-A final `--` ends flag processing.
-No operands or other options are valid.
+`--` or the first operand ends flag processing.
+Without `-path`, no operands are valid.
+With `-path`, exactly two operands are required after the flags.
+
 `-h` and `-help` write help to standard error and give status `2`.
 
 Both formats use the same sorted inventory and end each line with a line feed.
@@ -230,3 +233,89 @@ Operational diagnostics exclude raw errors and arguments.
 An output error can leave part of a report, so consumers must check the exit status.
 
 See [safe operation](check-module.md#inspect-the-current-build) before inspecting an untrusted build.
+
+### Import path reports
+
+The first selector is the source and the second is the target.
+A path alone selects the production identity, even with `-tests`.
+A test selector requires `-tests` and all fields in `PATH:VARIANT:FORTEST`.
+
+The test variants are `internal`, `external` and `recompiled`.
+`FORTEST` names the package under test.
+Selectors compare exact bytes without normalization.
+
+Each path must pass the inventory path checks.
+Each slash-separated element contains only ASCII letters, digits, dot, underscore, tilde or hyphen.
+
+An empty element or a final dot in an element is invalid.
+A path that starts with a hyphen or contains `...` is invalid.
+
+Patterns, traversal elements, controls and invalid UTF-8 are invalid.
+Selectors never become loader patterns, flags or file paths.
+
+Only selected-module inventory entries can be sources or supply outgoing edges.
+Direct imports from those entries can also be targets, except `C` and synthetic packages.
+These targets include dependencies, workspace peers, replacements, standard packages and imports with unknown ownership.
+
+The search stops at such targets outside the inventory.
+Packages that occur only behind these targets are absent from the graph.
+
+The search follows actual typed imports from one build.
+Each step must start at the exact preceding target identity.
+Different test copies cannot exchange edges, and component membership supplies no edges.
+
+The search selects one shortest directed path.
+It orders neighbors by path, variant and `forTest`.
+It then orders repeated sites by file, line and byte column.
+
+The first discovered shortest identity sequence wins.
+The inventory retains every import occurrence.
+
+Both formats use one ordered result with the same scope and gaps as inventory version `"1"`.
+Unknown build settings do not invalidate proven connectivity.
+Missing or conflicting required evidence prevents both positive and negative reports.
+
+| Report element | Fields in order |
+| --- | --- |
+| Report | `version` (`"2"`), `scope`, `gaps`, `from`, `to`, `found`, `steps`. |
+| Endpoint | `path`, `variant`, `forTest`, `kind`. |
+| Step | `to` (endpoint), `file`, `line`, `column`. |
+
+Each site belongs to the source of that step.
+The last step ends at `to`.
+Physical coordinates, escaping, empty arrays and final line feeds follow the inventory contract.
+
+Text starts with the scope and gaps lines, then uses these templates.
+Each field in angle brackets uses compact JSON escaping.
+
+```text
+from <path> <variant> <forTest> <kind>
+to <path> <variant> <forTest> <kind> found=<found>
+  step <path> <variant> <forTest> <kind> at <file>:<line>:<column>
+```
+
+Present endpoints without a directed connection give `found=false` and `steps=[]`, with status `0`.
+The same eligible identity gives `found=true` and `steps=[]`, with status `0`.
+A real Go import cycle fails the load.
+
+Diagnostics start with `starchart inspect: ` and use these fixed messages.
+Operational errors give status `1`.
+Invalid arguments give status `2`, then inspection help.
+
+Help alone gives status `2`.
+A failed diagnostic or help write gives status `1`.
+
+| Condition | Message |
+| --- | --- |
+| Invalid arguments | `invalid arguments` |
+| Root or module declaration error | `check go.mod in the current directory` |
+| Go load or package error | `check the Go build and its dependencies` |
+| Missing or conflicting evidence | `incomplete package inventory` |
+| Missing or ineligible source | `source package not in module inventory` |
+| Missing or ineligible target | `target package not in import graph` |
+| Cancellation | `inspection canceled` |
+| Report encoding or write error | `cannot write report` |
+
+Evidence checks finish before endpoint selection.
+The source check precedes the target check.
+The [inspection design](../architecture/inspection.md#path-report-version-2) defines the version `"2"` contract.

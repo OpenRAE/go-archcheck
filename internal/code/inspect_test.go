@@ -178,7 +178,7 @@ func TestInspectDifferentVolume(t *testing.T) {
 		root = `Y:\module`
 	}
 	p := fakeInspectionPackage(t, dir, "package m\nimport _ \"fmt\"\n")
-	_, err := inspectFile(p, p.GoFiles[0], root, "example.com/m", nil)
+	_, err := inspectFile(p, p.GoFiles[0], root, "example.com/m", nil, nil)
 	if !errors.Is(err, ErrInspectionIncomplete) {
 		t.Fatalf("outside source error = %v", err)
 	}
@@ -580,7 +580,7 @@ func TestInspectWorkspacePeer(t *testing.T) {
 func TestInspectionCanceledEntries(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := inspectionEntries(ctx, nil, "", "", false, nil)
+	_, err := inspectionEntries(ctx, nil, "", "", false, nil, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("entries after cancellation = %v", err)
 	}

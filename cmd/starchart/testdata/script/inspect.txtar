@@ -81,10 +81,18 @@ package "example.com/m/z" "z" "production" null
 -- inventory.json --
 {"version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"packages":[{"path":"example.com/m","name":"m","variant":"production","forTest":null,"files":[{"path":"p.go","imports":[{"path":"example.com/m/z","kind":"main","module":"example.com/m","replacement":"none","line":2,"column":10}]}]},{"path":"example.com/m/z","name":"z","variant":"production","forTest":null,"files":[{"path":"z/z.go","imports":[]}]}]}
 -- help.txt --
-usage: starchart inspect [-tests] [-json]
+usage: starchart inspect [-tests] [-json] [-path FROM TO]
 Show the packages and direct imports of one Go build in the current module.
   -tests  Include separate test variants.
-  -json   Write JSON version 1 instead of text.
+  -json   Write JSON (inventory version 1 or path version 2).
+  -path   Show one shortest import path and its source sites.
+Use a package path for production, also with -tests.
+For a test variant, use -tests and PATH:VARIANT:FORTEST.
+Use internal, external or recompiled for VARIANT.
+Use the package path under test for FORTEST.
+FROM must be in the module.
+TO can also be a direct import of any package in the module, except C.
+The search stops at packages outside the inventory.
 A gap identifies data that the Go loader cannot supply.
 -- load-error.txt --
 starchart inspect: check the Go build and its dependencies

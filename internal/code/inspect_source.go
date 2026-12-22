@@ -13,7 +13,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-func inspectFile(p *packages.Package, name, root, mod string, standard map[string]string) (InspectionFile, error) {
+func inspectFile(p *packages.Package, name, root, mod string, standard map[string]string, evidence *inspectionEvidence) (InspectionFile, error) {
 	rel, err := sourcePath(root, name)
 	if err != nil || !utf8.ValidString(rel) {
 		return InspectionFile{}, ErrInspectionIncomplete
@@ -24,7 +24,7 @@ func inspectFile(p *packages.Package, name, root, mod string, standard map[strin
 		return InspectionFile{}, err
 	}
 	for _, spec := range syntax.Imports {
-		imp, err := inspectImport(p, spec, mod, standard, typed)
+		imp, target, err := inspectImport(p, spec, mod, standard, typed)
 		if err != nil {
 			return InspectionFile{}, err
 		}
@@ -37,6 +37,9 @@ func inspectFile(p *packages.Package, name, root, mod string, standard map[strin
 			imp.Column = &pos.Column
 		}
 		f.Imports = append(f.Imports, imp)
+		if evidence != nil && target != nil {
+			evidence.occurrences = append(evidence.occurrences, inspectionOccurrence{source: p, target: target, kind: imp.Kind, file: rel, line: *imp.Line, column: *imp.Column})
+		}
 	}
 	return f, nil
 }
@@ -67,25 +70,26 @@ func inspectionSyntax(p *packages.Package, name string) (*ast.File, *token.FileS
 	return nil, nil, false, ErrInspectionIncomplete
 }
 
-func inspectImport(p *packages.Package, spec *ast.ImportSpec, mod string, standard map[string]string, typed bool) (InspectionImport, error) {
+func inspectImport(p *packages.Package, spec *ast.ImportSpec, mod string, standard map[string]string, typed bool) (InspectionImport, *packages.Package, error) {
 	literal, err := strconv.Unquote(spec.Path.Value)
 	if err != nil {
-		return InspectionImport{}, ErrInspectionIncomplete
+		return InspectionImport{}, nil, ErrInspectionIncomplete
 	}
 	if literal == "C" {
-		return InspectionImport{Path: "C", Kind: "cgo", Replacement: new("none")}, nil
+		return InspectionImport{Path: "C", Kind: "cgo", Replacement: new("none")}, nil, nil
 	}
 	target := p.Imports[literal]
 	if target == nil {
-		return InspectionImport{}, ErrInspectionIncomplete
+		return InspectionImport{}, nil, ErrInspectionIncomplete
 	}
 	if typed {
 		obj := p.TypesInfo.PkgNameOf(spec)
 		if obj == nil || obj.Imported() == nil || obj.Imported().Path() != target.PkgPath {
-			return InspectionImport{}, ErrInspectionIncomplete
+			return InspectionImport{}, nil, ErrInspectionIncomplete
 		}
 	}
-	return inspectionOwner(target, mod, standard)
+	imp, err := inspectionOwner(target, mod, standard)
+	return imp, target, err
 }
 
 // emptyTestPackage recognizes the empty production placeholder of a test-only directory.

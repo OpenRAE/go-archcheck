@@ -73,6 +73,10 @@ func Inspect(ctx context.Context, dir string, tests bool) (Inspection, error) {
 type inspectionLoader func(*packages.Config, ...string) ([]*packages.Package, error)
 
 func inspectWithLoader(ctx context.Context, dir string, tests bool, query inspectionLoader) (Inspection, error) {
+	return inspectWithEvidence(ctx, dir, tests, query, nil)
+}
+
+func inspectWithEvidence(ctx context.Context, dir string, tests bool, query inspectionLoader, evidence *inspectionEvidence) (Inspection, error) {
 	if err := ctx.Err(); err != nil {
 		return Inspection{}, err
 	}
@@ -115,7 +119,7 @@ func inspectWithLoader(ctx context.Context, dir string, tests bool, query inspec
 	if err != nil {
 		return Inspection{}, err
 	}
-	r.Packages, err = inspectionEntries(ctx, graph, root, mod, tests, standard)
+	r.Packages, err = inspectionEntries(ctx, graph, root, mod, tests, standard, evidence)
 	if err != nil {
 		return Inspection{}, err
 	}
@@ -142,6 +146,11 @@ func inspectionGraph(ctx context.Context, roots []*packages.Package) ([]*package
 			continue
 		}
 		seen[p] = true
+		for _, e := range p.Errors {
+			if !emptyPackageError(p, e, false) {
+				return nil, ErrInspectionLoad
+			}
+		}
 		graph = append(graph, p)
 		for _, target := range p.Imports {
 			pending = append(pending, target)
@@ -152,26 +161,23 @@ func inspectionGraph(ctx context.Context, roots []*packages.Package) ([]*package
 
 func syntheticTest(p *packages.Package, tests bool, companions map[string]bool) bool {
 	base, ok := strings.CutSuffix(p.PkgPath, ".test")
-	return tests && ok && p.Name == "main" && p.ForTest == "" && len(p.GoFiles) == 1 && filepath.Ext(p.GoFiles[0]) != ".go" && companions[base+"\x00"+p.Dir]
+	return tests && ok && p.Name == inspectionMain && p.ForTest == "" && len(p.GoFiles) == 1 && filepath.Ext(p.GoFiles[0]) != ".go" && companions[base+"\x00"+p.Dir]
 }
 
-func inspectPackage(p *packages.Package, root, mod string, standard map[string]string, companions map[string]bool) (InspectionPackage, error) {
+func inspectPackage(p *packages.Package, root, mod string, standard map[string]string, companions map[string]bool, evidence *inspectionEvidence) (InspectionPackage, error) {
 	if !token.IsIdentifier(p.Name) || (!inspectionPath(p.PkgPath) || (p.ForTest != "" && !inspectionPath(p.ForTest))) || len(p.GoFiles) == 0 || p.Module.Error != nil {
 		return InspectionPackage{}, ErrInspectionIncomplete
 	}
-	entry := InspectionPackage{Path: p.PkgPath, Name: p.Name, Variant: "production", Files: []InspectionFile{}}
+	identity, err := inspectionIdentity(p, companions)
+	if err != nil {
+		return InspectionPackage{}, err
+	}
+	entry := InspectionPackage{Path: p.PkgPath, Name: p.Name, Variant: identity.Variant, Files: []InspectionFile{}}
 	if p.ForTest != "" {
 		entry.ForTest = &p.ForTest
-		entry.Variant = "recompiled"
-		if p.PkgPath == p.ForTest {
-			entry.Variant = "internal"
-		}
-		if p.PkgPath == p.ForTest+"_test" && externalTestFiles(p) && companions[p.ForTest+"\x00"+p.Dir] {
-			entry.Variant = "external"
-		}
 	}
 	for _, name := range p.GoFiles {
-		file, err := inspectFile(p, name, root, mod, standard)
+		file, err := inspectFile(p, name, root, mod, standard, evidence)
 		if err != nil {
 			return InspectionPackage{}, err
 		}
@@ -193,7 +199,7 @@ func inspectionPath(value string) bool {
 	return value != "" && utf8.ValidString(value) && path.Clean(value) == value && !strings.HasPrefix(value, ".") && !strings.HasPrefix(value, "/") && !strings.ContainsAny(value, "\\:\x00\r\n\t ")
 }
 
-func inspectionEntries(ctx context.Context, graph []*packages.Package, root, mod string, tests bool, standard map[string]string) ([]InspectionPackage, error) {
+func inspectionEntries(ctx context.Context, graph []*packages.Package, root, mod string, tests bool, standard map[string]string, evidence *inspectionEvidence) ([]InspectionPackage, error) {
 	companions, err := inspectionCompanions(ctx, graph)
 	if err != nil {
 		return nil, err
@@ -214,7 +220,7 @@ func inspectionEntries(ctx context.Context, graph []*packages.Package, root, mod
 		if emptyTestPackage(p, root) {
 			continue
 		}
-		entry, err := inspectPackage(p, root, mod, standard, companions)
+		entry, err := inspectPackage(p, root, mod, standard, companions, evidence)
 		if err != nil {
 			return nil, err
 		}
@@ -223,6 +229,7 @@ func inspectionEntries(ctx context.Context, graph []*packages.Package, root, mod
 			return nil, ErrInspectionIncomplete
 		}
 		identities[key] = true
+		evidence.recordPackage(p, entry, companions)
 		entries = append(entries, entry)
 	}
 	return entries, nil
@@ -245,6 +252,9 @@ func inspectionCompanions(ctx context.Context, graph []*packages.Package) (map[s
 func inspectionModule(module *packages.Module, root, mod string) (bool, error) {
 	if module == nil {
 		return false, nil
+	}
+	if module.Error != nil || !inspectionPath(module.Path) || module.Replace != nil && module.Replace.Error != nil {
+		return false, ErrInspectionIncomplete
 	}
 	if module.Dir == "" {
 		if module.Path == mod {

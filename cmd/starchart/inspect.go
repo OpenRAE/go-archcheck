@@ -8,20 +8,32 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/autarchy-ai/starchart/internal/code"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-path FROM TO]"
 const inspectHelp = inspectUsage + "\n" +
 	"Show the packages and direct imports of one Go build in the current module.\n" +
 	"  -tests  Include separate test variants.\n" +
-	"  -json   Write JSON version 1 instead of text.\n" +
+	"  -json   Write JSON (inventory version 1 or path version 2).\n" +
+	"  -path   Show one shortest import path and its source sites.\n" +
+	"Use a package path for production, also with -tests.\n" +
+	"For a test variant, use -tests and PATH:VARIANT:FORTEST.\n" +
+	"Use internal, external or recompiled for VARIANT.\n" +
+	"Use the package path under test for FORTEST.\n" +
+	"FROM must be in the module.\n" +
+	"TO can also be a direct import of any package in the module, except C.\n" +
+	"The search stops at packages outside the inventory.\n" +
 	"A gap identifies data that the Go loader cannot supply.\n"
 
 var errInspectArguments = errors.New("invalid arguments")
 
-type inspectOptions struct{ tests, json bool }
+type inspectOptions struct {
+	tests, json, path bool
+	from, to          code.InspectionSelector
+}
 
 func parseInspect(args []string) (inspectOptions, error) {
 	var opts inspectOptions
@@ -29,16 +41,50 @@ func parseInspect(args []string) (inspectOptions, error) {
 	flags.SetOutput(io.Discard)
 	flags.BoolVar(&opts.tests, "tests", false, "")
 	flags.BoolVar(&opts.json, "json", false, "")
+	flags.BoolVar(&opts.path, "path", false, "")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return inspectOptions{}, flag.ErrHelp
 		}
 		return inspectOptions{}, errInspectArguments
 	}
-	if flags.NArg() != 0 {
+	if !opts.path && flags.NArg() != 0 {
 		return inspectOptions{}, errInspectArguments
 	}
+	if opts.path {
+		if flags.NArg() != 2 {
+			return inspectOptions{}, errInspectArguments
+		}
+		var err error
+		opts.from, err = parseInspectSelector(flags.Arg(0), opts.tests)
+		if err != nil {
+			return inspectOptions{}, err
+		}
+		opts.to, err = parseInspectSelector(flags.Arg(1), opts.tests)
+		if err != nil {
+			return inspectOptions{}, err
+		}
+	}
 	return opts, nil
+}
+
+func parseInspectSelector(value string, tests bool) (code.InspectionSelector, error) {
+	parts := strings.Split(value, ":")
+	if !code.InspectionSelectorPath(parts[0]) {
+		return code.InspectionSelector{}, errInspectArguments
+	}
+	if len(parts) == 1 {
+		return code.InspectionSelector{Path: parts[0], Variant: "production"}, nil
+	}
+	if !tests || len(parts) != 3 || !code.InspectionSelectorPath(parts[2]) {
+		return code.InspectionSelector{}, errInspectArguments
+	}
+	switch parts[1] {
+	case "internal", "external", "recompiled":
+		return code.InspectionSelector{Path: parts[0], Variant: parts[1], ForTest: parts[2]}, nil
+	default:
+		return code.InspectionSelector{}, errInspectArguments
+	}
 }
 
 func runInspect(ctx context.Context, args []string, dir string, stdout, stderr io.Writer) int {
@@ -52,6 +98,13 @@ func runInspect(ctx context.Context, args []string, dir string, stdout, stderr i
 			return 1
 		}
 		return 2
+	}
+	if opts.path {
+		pathResult, pathErr := code.InspectPath(ctx, dir, opts.tests, opts.from, opts.to)
+		if pathErr != nil {
+			return inspectFailure(stderr, inspectionDiagnostic(pathErr))
+		}
+		return writeInspectionPath(ctx, pathResult, opts.json, stdout, stderr)
 	}
 	r, err := code.Inspect(ctx, dir, opts.tests)
 	if err != nil {
@@ -68,6 +121,10 @@ func inspectionDiagnostic(err error) string {
 		return code.ErrInspectionRoot.Error()
 	case errors.Is(err, code.ErrInspectionIncomplete):
 		return code.ErrInspectionIncomplete.Error()
+	case errors.Is(err, code.ErrInspectionSource):
+		return code.ErrInspectionSource.Error()
+	case errors.Is(err, code.ErrInspectionTarget):
+		return code.ErrInspectionTarget.Error()
 	default:
 		return code.ErrInspectionLoad.Error()
 	}
@@ -87,11 +144,19 @@ func inspectFailure(stderr io.Writer, message string) int {
 }
 
 func writeInspection(ctx context.Context, r code.Inspection, jsonOutput bool, stdout, stderr io.Writer) int {
+	return writeInspectionReport(ctx, func(w io.Writer) error { return renderInspection(w, r, jsonOutput) }, stdout, stderr)
+}
+
+func writeInspectionPath(ctx context.Context, r code.InspectionPath, jsonOutput bool, stdout, stderr io.Writer) int {
+	return writeInspectionReport(ctx, func(w io.Writer) error { return renderInspectionPath(w, r, jsonOutput) }, stdout, stderr)
+}
+
+func writeInspectionReport(ctx context.Context, render func(io.Writer) error, stdout, stderr io.Writer) int {
 	if ctx.Err() != nil {
 		return inspectFailure(stderr, "inspection canceled")
 	}
 	w := bufio.NewWriter(stdout)
-	if err := renderInspection(w, r, jsonOutput); err != nil {
+	if err := render(w); err != nil {
 		return inspectFailure(stderr, "cannot write report")
 	}
 	if err := w.Flush(); err != nil {
@@ -104,15 +169,41 @@ func renderInspection(w io.Writer, r code.Inspection, jsonOutput bool) error {
 	if jsonOutput {
 		return json.NewEncoder(w).Encode(r)
 	}
-	s := r.Scope
-	if err := inspectionLine(w, "scope %s go=%s goos=%s goarch=%s tags=%s cgo=%s tests=%s\n", s.Module, s.GoVersion, s.GOOS, s.GOARCH, s.Tags, s.Cgo, s.Tests); err != nil {
-		return err
-	}
-	if err := inspectionLine(w, "gaps %s\n", r.Gaps); err != nil {
+	if err := renderInspectionHeader(w, r.Scope, r.Gaps); err != nil {
 		return err
 	}
 	for _, p := range r.Packages {
 		if err := renderInspectionPackage(w, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func renderInspectionHeader(w io.Writer, s code.InspectionScope, gaps []string) error {
+	if err := inspectionLine(w, "scope %s go=%s goos=%s goarch=%s tags=%s cgo=%s tests=%s\n", s.Module, s.GoVersion, s.GOOS, s.GOARCH, s.Tags, s.Cgo, s.Tests); err != nil {
+		return err
+	}
+	return inspectionLine(w, "gaps %s\n", gaps)
+}
+
+func renderInspectionPath(w io.Writer, r code.InspectionPath, jsonOutput bool) error {
+	if jsonOutput {
+		return json.NewEncoder(w).Encode(r)
+	}
+	if err := renderInspectionHeader(w, r.Scope, r.Gaps); err != nil {
+		return err
+	}
+	f, to := r.From, r.To
+	if err := inspectionLine(w, "from %s %s %s %s\n", f.Path, f.Variant, f.ForTest, f.Kind); err != nil {
+		return err
+	}
+	if err := inspectionLine(w, "to %s %s %s %s found=%s\n", to.Path, to.Variant, to.ForTest, to.Kind, r.Found); err != nil {
+		return err
+	}
+	for _, step := range r.Steps {
+		to := step.To
+		if err := inspectionLine(w, "  step %s %s %s %s at %s:%s:%s\n", to.Path, to.Variant, to.ForTest, to.Kind, step.File, step.Line, step.Column); err != nil {
 			return err
 		}
 	}
