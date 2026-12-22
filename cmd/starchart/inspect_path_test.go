@@ -250,7 +250,7 @@ func TestInspectPathHostileOutputFields(t *testing.T) {
 	}
 	dir := commandPathFixture(t)
 	var out, errOut bytes.Buffer
-	if status := runInspect(t.Context(), []string{"-json", "-path", "example.com/m", "example.com/m/end"}, dir, &out, &errOut); status != 0 {
+	if runInspect(t.Context(), []string{"-json", "-path", "example.com/m", "example.com/m/end"}, dir, &out, &errOut) != 0 {
 		t.Fatal(errOut.String())
 	}
 	for _, private := range []string{dir, "package m", "GOPACKAGESDRIVER", "CompiledGoFiles", ".cache"} {
