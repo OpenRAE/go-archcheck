@@ -109,7 +109,9 @@ func parseView(args []string, stderr io.Writer) (string, string, bool) {
 	flags.SetOutput(io.Discard)
 	name := flags.String("model", "architecture/model.yaml", "model path")
 	format := flags.String("format", "html", "output format")
-	flags.Usage = func() {}
+	flags.Usage = func() {
+		// parseView writes help explicitly to stderr after flags.Parse returns.
+	}
 	err := flags.Parse(args)
 	message := ""
 	switch {
