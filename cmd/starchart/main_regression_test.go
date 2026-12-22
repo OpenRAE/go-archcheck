@@ -42,30 +42,7 @@ printf '{"Compiler":"gc","Arch":"%s"}' "$STARCHART_LOAD_ARCH"
 	t.Setenv("STARCHART_LOAD_ARCH", runtime.GOARCH)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(`version: 1
-module: example.com/m
-system:
-  id: m
-  name: M
-  description: A system.
-people: []
-external_systems: []
-relationships: []
-containers:
-  - id: app
-    name: App
-    technology: Go
-    description: The application.
-layers:
-  - id: core
-    directory: internal/core
-    description: The core.
-    uses: []
-    external: []
-components: []
-test_modules: []
-rules: []
-`)}}
+	fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(regressionModuleModel)}}
 	var out, errOut bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
@@ -122,6 +99,35 @@ func TestRegressionBaseNamesReadsWholeListing(t *testing.T) {
 	}
 }
 
+const regressionModuleModel = `version: 1
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: core
+    directory: internal/core
+    description: The core.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules: []
+`
+
+type regressionModuleErrorWriter struct{}
+
+func (regressionModuleErrorWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
 type shortSuccessWriter struct{}
 
 func (shortSuccessWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
@@ -133,13 +139,13 @@ func TestRegressionModuleSuccessWrite(t *testing.T) {
 		want int
 	}{
 		{name: "successful write", out: io.Discard, want: 0},
-		{name: "write error", out: failWriter{}, want: 1},
+		{name: "write error", out: regressionModuleErrorWriter{}, want: 1},
 		{name: "short write", out: shortSuccessWriter{}, want: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stderr bytes.Buffer
-			fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(fixtureModel)}, "architecture/designs/0001-start.md": {Data: []byte(fixtureRecord)}}
-			if got := run(t.Context(), []string{"-code=false"}, fsys, ".", testEnv("http://unused.invalid"), tc.out, &stderr); got != tc.want {
+			fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(regressionModuleModel)}, "architecture/designs/0001-start.md": {Data: []byte("---\ndesign: 1\nissue: 1\ntitle: Start\n---\n")}}
+			if got := run(t.Context(), []string{"-code=false"}, fsys, ".", environment{}, tc.out, &stderr); got != tc.want {
 				t.Errorf("run() = %d, want %d", got, tc.want)
 			}
 			if stderr.Len() != 0 {
