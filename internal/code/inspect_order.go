@@ -116,3 +116,7 @@ func sortInspectionFiles(files []InspectionFile) error {
 	}
 	return nil
 }
+
+func compareInspectionSteps(a, b InspectionStep) int {
+	return cmp.Or(cmp.Compare(a.To.Path, b.To.Path), cmp.Compare(a.To.Variant, b.To.Variant), compareNullable(a.To.ForTest, b.To.ForTest), cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
+}

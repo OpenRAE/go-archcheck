@@ -65,7 +65,7 @@ Each import gives its target module and physical source location when available.
 Local and versioned replacements retain the original module path.
 Reports exclude replacement directories and absolute source paths.
 
-JSON reports use version `"1"`, independently of the architecture model version.
+Inventory JSON uses version `"1"`, independently of the architecture model version.
 Unknown values are `null`.
 The `gaps` list names the missing evidence.
 
@@ -73,7 +73,7 @@ The loader cannot establish the effective Go version or build tags.
 Unknown settings do not prove that two builds agree.
 See the [inspection reference](model.md#inspection) for fields and ordering.
 
-Status `0` means the inventory is complete, including an empty selection or explicit gaps.
+Status `0` means the report is complete, including an empty selection or explicit gaps.
 Status `1` means an operational error.
 Status `2` means invalid arguments or help.
 
@@ -86,6 +86,57 @@ For untrusted builds, use an isolated job without credentials and with restricte
 
 Reports disclose package names, module paths and relative file names.
 Control access to the reports.
+
+### Follow an import path
+
+Use `-path` with two exact package selectors.
+Put all flags before the selectors.
+
+```sh
+starchart inspect -path example.com/m example.com/m/helper
+starchart inspect -json -path example.com/m example.com/m/helper
+starchart inspect -tests -path example.com/m_test:external:example.com/m example.com/m/helper:recompiled:example.com/m
+```
+
+A package path alone selects production, including with `-tests`.
+For a test variant, use `-tests` and `PATH:VARIANT:FORTEST`.
+Use `internal`, `external` or `recompiled` for `VARIANT`.
+
+Use the package path under test for `FORTEST`.
+No selector selects more than one variant.
+
+The source must be in the module inventory.
+The target can also be a direct import from any inventory entry, except `C`.
+This includes dependencies, workspace peers, replacements and standard packages.
+
+An import with unknown ownership can be a target but cannot supply another step.
+The search stops at all packages outside the inventory.
+
+The result gives one shortest directed path for the active build.
+Each step gives the target identity and the import's physical source site.
+The site has a module-relative file name, line and byte column.
+
+Lines and columns start at one.
+Text and JSON give the same steps in source-to-target order.
+
+For equal paths, the first identity sequence in sorted order wins.
+For repeated imports, the first file, line and byte column wins.
+
+Separate test copies cannot exchange edges.
+A shared component gives packages no extra connection.
+
+Path JSON uses version `"2"` and retains the full inventory scope and gaps.
+Unknown build settings stay unknown even when a path exists.
+
+Present endpoints without a connection give status `0`, `found=false` and empty steps.
+The same eligible endpoint gives status `0`, `found=true` and empty steps.
+
+A missing or ineligible endpoint gives status `1` and a fixed diagnostic.
+A Go import cycle is a build error and gives no report.
+
+Invalid flags, selector syntax or operand counts give status `2`.
+Selectors accept exact paths, without patterns or traversal elements.
+See the [path report reference](model.md#import-path-reports) for the complete fields and diagnostics.
 
 ## Set up the model
 
