@@ -1,0 +1,251 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"io"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/autarchy-ai/starchart/internal/code"
+)
+
+const wantInspectHelp = "usage: starchart inspect [-tests] [-json]\nShow the packages and direct imports of one Go build in the current module.\n  -tests  Include separate test variants.\n  -json   Write JSON version 1 instead of text.\nA gap identifies data that the Go loader cannot supply.\n"
+
+func TestInspectUsage(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-h"}, wantInspectHelp}, {[]string{"-help"}, wantInspectHelp},
+		{[]string{"--help"}, wantInspectHelp},
+		{[]string{"-private-marker"}, "starchart inspect: invalid arguments\n" + wantInspectHelp},
+		{[]string{"operand-private-marker"}, "starchart inspect: invalid arguments\n" + wantInspectHelp},
+		{[]string{"-json=private-marker"}, "starchart inspect: invalid arguments\n" + wantInspectHelp},
+		{[]string{"--", "private-marker"}, "starchart inspect: invalid arguments\n" + wantInspectHelp},
+	} {
+		status, out, errOut := runCommand(t, append([]string{"inspect"}, tc.args...), nil)
+		if status != 2 || out != "" || errOut != tc.want {
+			t.Errorf("run(%q) = %d, %q, %q", tc.args, status, out, errOut)
+		}
+	}
+	for _, args := range [][]string{{"inspect", "-h"}, {"inspect", "-invalid"}} {
+		if status := run(t.Context(), args, nil, ".", testEnv(""), io.Discard, failWriter{}); status != 1 {
+			t.Errorf("failed help = %d", status)
+		}
+	}
+}
+
+func TestGeneralHelpInspection(t *testing.T) {
+	_, _, errOut := runCommand(t, []string{"-h"}, nil)
+	if !strings.Contains(errOut, inspectUsage+"\n") {
+		t.Fatalf("help = %q", errOut)
+	}
+}
+
+func TestInspectRootDiagnostic(t *testing.T) {
+	var out, errOut bytes.Buffer
+	status := run(t.Context(), []string{"inspect"}, nil, "/no/such/private-marker", testEnv(""), &out, &errOut)
+	if status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: check go.mod in the current directory\n" {
+		t.Fatalf("root = %d, %q, %q", status, out.String(), errOut.String())
+	}
+	if status := run(t.Context(), []string{"inspect"}, nil, "/no/such/private-marker", testEnv(""), io.Discard, failWriter{}); status != 1 {
+		t.Fatalf("failed diagnostic = %d", status)
+	}
+}
+
+func TestParseInspect(t *testing.T) {
+	for _, tc := range []struct {
+		args        []string
+		tests, json bool
+		want        error
+	}{
+		{nil, false, false, nil}, {[]string{"-json", "-tests"}, true, true, nil},
+		{[]string{"--tests=true", "--json=false"}, true, false, nil},
+		{[]string{"-tests", "-tests=false", "-json", "-json=false", "-json=true", "--"}, false, true, nil},
+		{[]string{"-tests=false", "-tests"}, true, false, nil},
+		{[]string{"-json", "true"}, false, false, errInspectArguments},
+		{[]string{"--", "-json"}, false, false, errInspectArguments},
+		{[]string{"-json=maybe"}, false, false, errInspectArguments},
+		{[]string{"-h"}, false, false, flag.ErrHelp},
+	} {
+		opts, err := parseInspect(tc.args)
+		if !errors.Is(err, tc.want) || (err == nil && (opts.tests != tc.tests || opts.json != tc.json)) {
+			t.Errorf("parse(%q) = %+v, %v", tc.args, opts, err)
+		}
+	}
+}
+
+func emptyInspection() code.Inspection {
+	return code.Inspection{Version: "1", Scope: code.InspectionScope{Module: "example.com/m"}, Gaps: []string{"cgo", "goVersion", "goarch", "goos", "tags"}, Packages: []code.InspectionPackage{}}
+}
+
+func TestRenderInspection(t *testing.T) {
+	r := emptyInspection()
+	for _, tc := range []struct {
+		json bool
+		want string
+	}{
+		{false, "scope \"example.com/m\" go=null goos=null goarch=null tags=null cgo=null tests=false\ngaps [\"cgo\",\"goVersion\",\"goarch\",\"goos\",\"tags\"]\n"},
+		{true, `{"version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":null,"goarch":null,"tags":null,"cgo":null,"tests":false},"gaps":["cgo","goVersion","goarch","goos","tags"],"packages":[]}` + "\n"},
+	} {
+		for range 2 {
+			var out bytes.Buffer
+			if err := renderInspection(&out, r, tc.json); err != nil {
+				t.Fatal(err)
+			}
+			if out.String() != tc.want {
+				t.Fatalf("render(json=%t)=%q, want %q", tc.json, out.String(), tc.want)
+			}
+		}
+	}
+	name := "a\"\n<file>.go"
+	line, col := 3, 17
+	none := "none"
+	r.Packages = []code.InspectionPackage{{Path: "example.com/m", Name: "m", Variant: "production", Files: []code.InspectionFile{{Path: &name, Imports: []code.InspectionImport{{Path: "fmt", Kind: "standard", Replacement: &none, Line: &line, Column: &col}}}, {Imports: []code.InspectionImport{}}}}}
+	var out bytes.Buffer
+	if err := renderInspection(&out, r, false); err != nil {
+		t.Fatal(err)
+	}
+	want := "package \"example.com/m\" \"m\" \"production\" null\n  file \"a\\\"\\n\\u003cfile\\u003e.go\"\n    import \"fmt\" \"standard\" null \"none\" 3:17\n  file null\n"
+	if !strings.HasSuffix(out.String(), want) {
+		t.Fatalf("escaped text = %q", out.String())
+	}
+	if strings.Count(out.String(), "\n") != 6 {
+		t.Fatalf("record boundaries = %q", out.String())
+	}
+}
+
+type shortInspectWriter struct{}
+
+func (shortInspectWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
+
+func TestInspectionOutputErrors(t *testing.T) {
+	for _, format := range []bool{false, true} {
+		for _, writer := range []io.Writer{failWriter{}, shortInspectWriter{}} {
+			for _, large := range []bool{false, true} {
+				checkInspectionOutputError(t, format, writer, large)
+			}
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var out, errOut bytes.Buffer
+	if status := writeInspection(ctx, emptyInspection(), true, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: inspection canceled\n" {
+		t.Fatalf("cancel = %d, %q, %q", status, out.String(), errOut.String())
+	}
+}
+
+func TestInspectionDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{code.ErrInspectionRoot, "check go.mod in the current directory"},
+		{code.ErrInspectionLoad, "check the Go build and its dependencies"},
+		{code.ErrInspectionIncomplete, "incomplete package inventory"},
+		{context.Canceled, "inspection canceled"}, {context.DeadlineExceeded, "inspection canceled"},
+		{errors.New("private marker"), "check the Go build and its dependencies"},
+	} {
+		if got := inspectionDiagnostic(tc.err); got != tc.want {
+			t.Errorf("diagnostic=%q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestInspectCommand(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("CGO_ENABLED", "0")
+	t.Setenv("GOFLAGS", "")
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/m\n\ngo 1.27.0\n")
+	writeFile(t, filepath.Join(dir, "p.go"), "package m\n")
+	for _, args := range [][]string{{"inspect"}, {"inspect", "-tests", "-json"}, {"inspect", "-json", "-tests=false", "--"}} {
+		var out, errOut bytes.Buffer
+		status := run(t.Context(), args, nil, dir, testEnv(""), &out, &errOut)
+		if status != 0 || out.Len() == 0 || errOut.Len() != 0 {
+			t.Fatalf("run(%v)=%d %q %q", args, status, out.String(), errOut.String())
+		}
+	}
+	writeFile(t, filepath.Join(dir, "p.go"), "package m\nvar _ = private_marker\n")
+	var out, errOut bytes.Buffer
+	status := run(t.Context(), []string{"inspect", "-json"}, nil, dir, testEnv(""), &out, &errOut)
+	if status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: check the Go build and its dependencies\n" {
+		t.Fatalf("load error=%d %q %q", status, out.String(), errOut.String())
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	out.Reset()
+	errOut.Reset()
+	if status := run(ctx, []string{"inspect"}, nil, dir, testEnv(""), &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: inspection canceled\n" {
+		t.Fatalf("canceled command=%d %q %q", status, out.String(), errOut.String())
+	}
+}
+
+func FuzzParseInspect(f *testing.F) {
+	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "\xff"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, input string) {
+		args := strings.Fields(input)
+		a, errA := parseInspect(args)
+		b, errB := parseInspect(args)
+		if a != b || !errors.Is(errA, errB) {
+			t.Fatalf("nondeterministic parser")
+		}
+		if errA != nil && !errors.Is(errA, flag.ErrHelp) && !errors.Is(errA, errInspectArguments) {
+			t.Fatalf("unexpected category: %v", errA)
+		}
+	})
+}
+
+func checkInspectionOutputError(t *testing.T, format bool, writer io.Writer, large bool) {
+	t.Helper()
+	r := emptyInspection()
+	if large {
+		r.Scope.Module = strings.Repeat("m", 16000)
+	}
+	var errOut bytes.Buffer
+	status := writeInspection(t.Context(), r, format, writer, &errOut)
+	if status != 1 || errOut.String() != "starchart inspect: cannot write report\n" {
+		t.Fatalf("write = %d, %q", status, errOut.String())
+	}
+}
+
+type budgetInspectionWriter struct{ remaining int }
+
+func (w *budgetInspectionWriter) Write(p []byte) (int, error) {
+	if len(p) <= w.remaining {
+		w.remaining -= len(p)
+		return len(p), nil
+	}
+	n := w.remaining
+	w.remaining = 0
+	return n, io.ErrClosedPipe
+}
+
+func TestInspectionRendererFailurePropagation(t *testing.T) {
+	r := emptyInspection()
+	r.Packages = []code.InspectionPackage{{Path: "example.com/m", Name: "m", Variant: "production", Files: []code.InspectionFile{{Path: new("p.go"), Imports: []code.InspectionImport{{Path: "fmt", Kind: "standard", Replacement: new("none"), Line: new(2), Column: new(8)}}}}}}
+	for _, format := range []bool{false, true} {
+		var full bytes.Buffer
+		if err := renderInspection(&full, r, format); err != nil {
+			t.Fatal(err)
+		}
+		for budget := range full.Len() {
+			if err := renderInspection(&budgetInspectionWriter{remaining: budget}, r, format); err == nil {
+				t.Fatalf("swallowed error at byte %d (json=%t)", budget, format)
+			}
+		}
+	}
+	if err := inspectionLine(io.Discard, "%s\n", make(chan int)); err == nil {
+		t.Fatal("swallowed encoding error")
+	}
+	if status := run(t.Context(), []string{"inspect", "-h"}, nil, ".", testEnv(""), io.Discard, shortInspectWriter{}); status != 1 {
+		t.Fatalf("short help = %d", status)
+	}
+}

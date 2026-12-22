@@ -5,6 +5,7 @@
 //	starchart [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
 //	starchart view [-model path] [-format html|json]
 //	starchart reserve -repo owner/name -issue N [-designs dir]
+//	starchart inspect [-tests] [-json]
 //
 // The command checks the model, design records, and Go packages. The
 // -code=false flag skips the package check. The -base-model and -base-designs
@@ -19,9 +20,14 @@
 // The reserve command uses GH_TOKEN to create a reservation tag in GitHub.
 // The token needs write access to the repository contents.
 //
+// The inspect command reports the packages and direct imports of one Go build
+// without an architecture model. The -tests flag includes separate test
+// variants, and -json selects the versioned JSON report instead of text.
+//
 // The check exits with status 0 when it has no findings. It exits with
 // status 1 when it reports findings or an error. The reserve command exits
 // with status 0 when it prints the reserved number and status 1 on error.
+// Inspection exits with status 0 for a complete inventory and 1 on error.
 // All forms use status 2 for a usage error or a request for help.
 package main
 
@@ -76,6 +82,9 @@ func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environ
 	if len(args) > 0 && args[0] == "view" {
 		return runView(ctx, args[1:], fsys, stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "inspect" {
+		return runInspect(ctx, args[1:], dir, stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "reserve" {
 		return runReserve(ctx, args[1:], fsys, env, stdout, stderr)
 	}
@@ -113,6 +122,7 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 		_, _ = fmt.Fprintln(stderr, "usage: starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]")
 		_, _ = fmt.Fprintln(stderr, viewUsage)
 		_, _ = fmt.Fprintln(stderr, reserveUsage)
+		_, _ = fmt.Fprintln(stderr, inspectUsage)
 		flags.PrintDefaults()
 	}
 	flags.StringVar(&opts.model, "model", "architecture/model.yaml", "the path of the architecture model")
@@ -126,8 +136,9 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 	}
 	if flags.NArg() != 0 || (opts.baseModel == "") != (opts.baseDesigns == "") {
 		_, _ = fmt.Fprintln(stderr, "usage: starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]")
-		_, _ = fmt.Fprintln(stderr, "       "+strings.TrimPrefix(reserveUsage, "usage: "))
+		_, _ = fmt.Fprintln(stderr, reserveUsage)
 		_, _ = fmt.Fprintln(stderr, viewUsage)
+		_, _ = fmt.Fprintln(stderr, inspectUsage)
 		return options{}, false
 	}
 	return opts, true
@@ -159,7 +170,7 @@ func check(ctx context.Context, opts options, fsys fs.FS, dir string) ([]finding
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	g, err := code.LoadContext(ctx, dir)
+	g, err := code.Load(ctx, dir)
 	if err != nil {
 		return nil, err
 	}

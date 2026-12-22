@@ -282,10 +282,10 @@ func TestRunCodeLoadError(t *testing.T) {
 	}
 }
 
-func TestMainHelpIncludesView(t *testing.T) {
-	for _, args := range [][]string{{"-h"}, {"extra"}} {
+func TestMainHelpIncludesReports(t *testing.T) {
+	for _, args := range [][]string{{"-h"}, {"-help"}, {"extra"}, {"-base-model", "base.yaml"}, {"-unknown"}} {
 		status, out, stderr := runCommand(t, args, nil)
-		if status != 2 || out != "" || !strings.Contains(stderr, viewUsage) {
+		if status != 2 || out != "" || !strings.Contains(stderr, viewUsage) || !strings.Contains(stderr, inspectUsage) || !strings.Contains(stderr, reserveUsage) {
 			t.Fatalf("%v: %d %q %q", args, status, out, stderr)
 		}
 	}

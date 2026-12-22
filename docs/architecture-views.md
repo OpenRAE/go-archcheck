@@ -181,7 +181,7 @@ Each permission gives only one condition for an import.
 The report excludes test policy and custom rules.
 
 The validator still examines these fields.
-A future inspection needs separate build information and observations.
+The [inspect command](model.md#inspection) reports build information and observations separately.
 An empty list of observations can incorrectly suggest a completed inspection.
 
 ## HTML navigation
