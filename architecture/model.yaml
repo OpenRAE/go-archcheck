@@ -96,7 +96,7 @@ components:
     depends_on: [code, record, model, finding]
   - id: code
     containers: [checker]
-    description: Loads Go packages for model checks and inspection of one build. Compares local import reports with system permissions.
+    description: Loads Go packages for model checks, inventory or shortest import path of one build. Compares local import reports with system permissions.
     packages: [github.com/autarchy-ai/starchart/internal/code]
     depends_on: [model, finding]
     modules: [golang.org/x/tools, golang.org/x/mod]

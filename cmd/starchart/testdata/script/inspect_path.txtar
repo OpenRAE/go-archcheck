@@ -1,0 +1,132 @@
+# The production command runs offline without a model, token, reservation or revision.
+env GOWORK=off
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+env GH_TOKEN=
+env GITHUB_TOKEN=
+exitcode 0 starchart inspect -path example.com/m example.com/m/end
+! stderr .
+cmp stdout path.txt
+exitcode 0 starchart inspect -json -path example.com/m example.com/m/end
+! stderr .
+cmp stdout path.json
+cp stdout first.json
+exitcode 0 starchart inspect -json -path example.com/m example.com/m/end
+cmp stdout first.json
+
+# A replacement can terminate a path but cannot be the source.
+exitcode 0 starchart inspect -json -path example.com/m example.com/dep
+cmp stdout dependency.json
+exitcode 1 starchart inspect -path example.com/dep example.com/m/end
+! stdout .
+cmp stderr source-error.txt
+
+# Unreachable and self queries succeed with explicit empty arrays in both formats.
+exitcode 0 starchart inspect -path example.com/m/end example.com/m
+cmp stdout unreachable.txt
+exitcode 0 starchart inspect -json -path example.com/m/end example.com/m
+cmp stdout unreachable.json
+exitcode 0 starchart inspect -path example.com/m example.com/m
+cmp stdout self.txt
+exitcode 0 starchart inspect -json -path example.com/m example.com/m
+cmp stdout self.json
+
+# Exact test selectors retain legitimate test-to-production imports.
+exitcode 0 starchart inspect -tests -json -path example.com/m_test:external:example.com/m example.com/m/end
+cmp stdout test.json
+exitcode 2 starchart inspect -path example.com/m_test:external:example.com/m example.com/m/end
+! stdout .
+stderr '^starchart inspect: invalid arguments$'
+exitcode 2 starchart inspect -path example.com/... example.com/m/end
+! stdout .
+exitcode 1 starchart inspect -path example.com/m private_marker
+! stdout .
+cmp stderr target-error.txt
+! stderr private_marker
+
+# A later load failure suppresses an otherwise valid path, including a self query.
+cp broken.txt end/e.go
+exitcode 1 starchart inspect -json -path example.com/m example.com/m
+! stdout .
+cmp stderr load-error.txt
+! stderr private_marker
+cp valid.txt end/e.go
+exitcode 0 starchart inspect -json -path example.com/m example.com/m/end
+cmp stdout path.json
+
+-- go.mod --
+module example.com/m
+
+go 1.27.0
+require example.com/dep v1.0.0
+replace example.com/dep => ./dep
+-- p.go --
+package m
+import (
+ _ "example.com/m/z"
+ _ "example.com/m/a"
+ _ "example.com/dep"
+)
+-- p_test.go --
+package m
+-- x_test.go --
+package m_test
+import _ "example.com/m/a"
+-- a/a.go --
+package a
+import _ "example.com/m/end"
+-- a/z.go --
+package a
+import _ "example.com/m/end"
+-- z/z.go --
+package z
+import _ "example.com/m/end"
+-- end/e.go --
+package end
+-- dep/go.mod --
+module example.com/dep
+
+go 1.27.0
+-- dep/d.go --
+package dep
+import _ "example.com/m/end"
+-- broken.txt --
+package end
+var _ = private_marker
+-- valid.txt --
+package end
+-- path.txt --
+scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
+gaps ["goVersion","tags"]
+from "example.com/m" "production" null "main"
+to "example.com/m/end" "production" null "main" found=true
+  step "example.com/m/a" "production" null "main" at "p.go":4:4
+  step "example.com/m/end" "production" null "main" at "a/a.go":2:10
+-- path.json --
+{"version":"2","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"from":{"path":"example.com/m","variant":"production","forTest":null,"kind":"main"},"to":{"path":"example.com/m/end","variant":"production","forTest":null,"kind":"main"},"found":true,"steps":[{"to":{"path":"example.com/m/a","variant":"production","forTest":null,"kind":"main"},"file":"p.go","line":4,"column":4},{"to":{"path":"example.com/m/end","variant":"production","forTest":null,"kind":"main"},"file":"a/a.go","line":2,"column":10}]}
+-- dependency.json --
+{"version":"2","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"from":{"path":"example.com/m","variant":"production","forTest":null,"kind":"main"},"to":{"path":"example.com/dep","variant":"production","forTest":null,"kind":"dependency"},"found":true,"steps":[{"to":{"path":"example.com/dep","variant":"production","forTest":null,"kind":"dependency"},"file":"p.go","line":5,"column":4}]}
+-- unreachable.txt --
+scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
+gaps ["goVersion","tags"]
+from "example.com/m/end" "production" null "main"
+to "example.com/m" "production" null "main" found=false
+-- unreachable.json --
+{"version":"2","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"from":{"path":"example.com/m/end","variant":"production","forTest":null,"kind":"main"},"to":{"path":"example.com/m","variant":"production","forTest":null,"kind":"main"},"found":false,"steps":[]}
+-- self.txt --
+scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
+gaps ["goVersion","tags"]
+from "example.com/m" "production" null "main"
+to "example.com/m" "production" null "main" found=true
+-- self.json --
+{"version":"2","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"from":{"path":"example.com/m","variant":"production","forTest":null,"kind":"main"},"to":{"path":"example.com/m","variant":"production","forTest":null,"kind":"main"},"found":true,"steps":[]}
+-- test.json --
+{"version":"2","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":true},"gaps":["goVersion","tags"],"from":{"path":"example.com/m_test","variant":"external","forTest":"example.com/m","kind":"main"},"to":{"path":"example.com/m/end","variant":"production","forTest":null,"kind":"main"},"found":true,"steps":[{"to":{"path":"example.com/m/a","variant":"production","forTest":null,"kind":"main"},"file":"x_test.go","line":2,"column":10},{"to":{"path":"example.com/m/end","variant":"production","forTest":null,"kind":"main"},"file":"a/a.go","line":2,"column":10}]}
+-- source-error.txt --
+starchart inspect: source package not in module inventory
+-- target-error.txt --
+starchart inspect: target package not in import graph
+-- load-error.txt --
+starchart inspect: check the Go build and its dependencies

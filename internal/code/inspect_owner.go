@@ -7,7 +7,10 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const unknownImportKind = "unknown"
+const (
+	unknownImportKind = "unknown"
+	inspectionMain    = "main"
+)
 
 func inspectionOwner(p *packages.Package, mod string, standard map[string]string) (InspectionImport, error) {
 	imp := InspectionImport{Path: p.PkgPath, Kind: unknownImportKind}
@@ -22,7 +25,7 @@ func inspectionOwner(p *packages.Package, mod string, standard map[string]string
 		imp.Kind = "dependency"
 		imp.Replacement = new(inspectionReplacement(p.Module))
 		if p.Module.Path == mod {
-			imp.Kind = "main"
+			imp.Kind = inspectionMain
 			imp.Replacement = new("none")
 		}
 		return imp, nil

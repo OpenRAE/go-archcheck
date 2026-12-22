@@ -91,6 +91,7 @@ fuzz:
 	$(GO) test -run='^$$' -fuzz='^FuzzParseView$$' -fuzztime=15s ./cmd/starchart
 	$(GO) test -run='^$$' -fuzz='^FuzzSplitGoFlags$$' -fuzztime=15s ./internal/code
 	$(GO) test -run='^$$' -fuzz='^FuzzParseInspect$$' -fuzztime=15s ./cmd/starchart
+	$(GO) test -run='^$$' -fuzz='^FuzzParseInspectSelector$$' -fuzztime=15s ./cmd/starchart
 	$(GO) test -run='^$$' -fuzz='^FuzzParse$$' -fuzztime=15s ./internal/model
 	$(GO) test -run='^$$' -fuzz='^FuzzParseFrontMatter$$' -fuzztime=15s ./internal/record
 	$(GO) test -run='^$$' -fuzz='^FuzzParseReservations$$' -fuzztime=15s ./internal/record
