@@ -121,6 +121,7 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 
 ```sh
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
+starchart view [-model path] [-format html|json]
 starchart reserve -repo owner/name -issue N [-designs dir]
 starchart inspect [-tests] [-json]
 ```
@@ -142,11 +143,11 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 | `-repo` | Required for `reserve` | GitHub repository in `owner/name` form. |
 | `-issue` | Required for `reserve` | Positive issue number for the reservation. |
 
-| Exit status | Check | Reserve | Inspect |
-| --- | --- | --- | --- |
-| `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. | A complete inventory on standard output. |
-| `1` | Findings or an error on standard error. | An error. The command writes diagnostics to standard error. | A fixed diagnostic on standard error. |
-| `2` | Usage error or a request for help. | Usage error or a request for help. | Usage error or a request for help. |
+| Exit status | Check | Reserve | Inspect | View |
+| --- | --- | --- | --- | --- |
+| `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. | A complete inventory on standard output. | A complete report on standard output. |
+| `1` | Findings or an error on standard error. | An error. The command writes diagnostics to standard error. | A fixed diagnostic on standard error. | An error or model finding on standard error. |
+| `2` | Usage error or a request for help. | Usage error or a request for help. | Usage error or a request for help. | Usage error or a request for help. |
 
 ## Inspection
 
@@ -230,3 +231,68 @@ Operational diagnostics exclude raw errors and arguments.
 An output error can leave part of a report, so consumers must check the exit status.
 
 See [safe operation](check-module.md#inspect-the-current-build) before inspecting an untrusted build.
+
+## View command
+
+`starchart view` writes one validated model as HTML on standard output.
+Use `-format json` for the equivalent JSON report.
+The default model path is `architecture/model.yaml` and the default format is `html`.
+
+The model path must be a relative file path with no `..` segment and must differ from `.`.
+The command rejects positional arguments, unknown flags and flags for check or reserve.
+The last value of a flag applies.
+
+Format names are case-sensitive.
+
+Use `starchart view -help` for help on standard error.
+
+Status `0` means that the command wrote a complete report.
+Status `1` means a model finding, file error, cancellation, rendering error or output error.
+Status `2` means incorrect usage or a request for help.
+
+Diagnostics and help go only to standard error.
+An output failure or late cancellation can leave partial or complete bytes on standard output.
+The command does not retry a write.
+
+Cancellation cannot interrupt a blocked reader or writer.
+
+The report shows system context, directed runtime relationships, containers, layers and components.
+It includes every container membership, package pattern and owner layer.
+It shows layer isolation, permitted layer uses, external grants and reasons, permitted component dependencies and module permissions.
+
+Each permission is one condition for an import.
+Runtime relationships do not grant import permission.
+Test policy and custom rules are validated but excluded from the report.
+
+Observed imports, findings and resolved package lists are unavailable.
+
+The JSON report has `report_version: 1`, the model's `model_version`, and `scope: "declared"`.
+The root also has `module`, `system`, `people`, `external_systems`, `relationships`, `containers`, `layers` and `components`.
+The [report design](architecture-views.md#report-format) defines all object fields.
+
+JSON lists preserve declaration order, including parallel relationships.
+Reverse component memberships preserve component order.
+Empty collections are `[]`.
+
+HTML groups relationships by source in order of first occurrence.
+Rows within each source group preserve declaration order.
+
+Absent relationship technology is `""` and absent isolation is `false`.
+IDs retain their model values. Reference fields identify their target namespace.
+
+HTML and JSON use the same report data.
+Decoded JSON preserves descriptive values.
+
+The report version is independent of the model version.
+An incompatible report change requires a new report version.
+The same model and program produce the same bytes, with a final newline for JSON.
+
+The command creates no files and starts no browser.
+The caller selects output file permissions and must protect private paths and descriptions.
+Treat strings from JSON as untrusted data.
+
+A symbolic link can reach outside the working directory.
+Trust the selected file location.
+
+Large models and buffered output can exhaust host memory.
+Host resource limits apply.

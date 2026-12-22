@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"/><title>Declared architecture</title>
+<style>body {font-family: sans-serif; max-width: 70em; margin: auto; padding: 1em;} a {text-decoration: underline;} a:focus, [tabindex]:focus {outline: 3px solid #005fcc; outline-offset: 3px;} section {margin-block: 2em;} li {margin-block: .4em;}</style></head>
+<body><h1>Declared architecture</h1>
+<p>Declared architecture. Observations are unavailable.</p>
+<p>Module: {{.Module}}. Model version {{.ModelVersion}}; report version {{.ReportVersion}}; scope: {{.Scope}}.</p>
+<p>Import permissions are individual conditions for imports. Runtime relationships are separate from import permissions.</p>
+<nav aria-label="Contents"><h2 id="contents" tabindex="-1">Contents</h2><ul>
+<li><a href="#context">System context</a></li><li><a href="#containers">Containers</a></li><li><a href="#layers">Layers</a></li><li><a href="#components">Components</a></li></ul></nav>
+<section><h2 id="context" tabindex="-1">System context</h2>
+<h3 id="system-{{.System.ID}}" tabindex="-1">System {{.System.ID}}: {{.System.Name}}</h3><p>{{.System.Description}}</p>
+<h3>People</h3>{{range .People}}<h4 id="person-{{.ID}}" tabindex="-1">Person {{.ID}}: {{.Name}}</h4><p>{{.Description}}</p>{{else}}<p>None</p>{{end}}
+<h3>External systems</h3>{{range .ExternalSystems}}<h4 id="external-{{.ID}}" tabindex="-1">External {{.ID}}: {{.Name}}</h4><p>{{.Description}}</p>{{else}}<p>None</p>{{end}}
+<h3>All containers</h3><ul>{{range .Containers}}<li><a href="#container-{{.ID}}">Container {{.ID}}</a></li>{{else}}<li>None</li>{{end}}</ul>
+<h3>Directed runtime relationships</h3>{{template "relationships" .Relationships}}
+<a href="#contents">Contents</a></section>
+<section><h2 id="containers" tabindex="-1">Containers</h2>{{range .Containers}}
+<article><h3 id="container-{{.ID}}" tabindex="-1">Container {{.ID}}: {{.Name}}</h3><p>{{.Description}}</p><p>Technology: {{.Technology}}</p>
+<h4>Components</h4>{{template "componentLinks" .Components}}
+<h4>Incoming and outgoing runtime relationships</h4>{{template "relationships" (containerRows .ID)}}
+<a href="#context">System context</a> · <a href="#contents">Contents</a></article>{{else}}<p>None</p>{{end}}<a href="#contents">Contents</a></section>
+<section><h2 id="layers" tabindex="-1">Layers</h2>{{range .Layers}}
+<article><h3 id="layer-{{.ID}}" tabindex="-1">Layer {{.ID}}: {{.Directory}}</h3><p>{{.Description}}</p><p>Isolated: {{.Isolated}}</p>
+<h4>Permitted layer uses</h4><ul>{{range .Uses}}<li><a href="#layer-{{.}}">Layer {{layerLabel .}}</a></li>{{else}}<li>None</li>{{end}}</ul>
+<h4>External package grants</h4><ul>{{range .External}}<li>{{.Path}} — {{.Reason}}</li>{{else}}<li>None</li>{{end}}</ul>
+<h4>Owned components</h4>{{template "componentLinks" .Components}}<a href="#contents">Contents</a></article>{{else}}<p>None</p>{{end}}<a href="#contents">Contents</a></section>
+<section><h2 id="components" tabindex="-1">Components</h2>{{range .Components}}
+<article><h3 id="component-{{.ID}}" tabindex="-1">Component {{.ID}}</h3><p>{{.Description}}</p>
+<h4>Package patterns</h4>{{template "strings" .Packages}}
+<h4>Containers</h4><ul>{{range .Containers}}<li><a href="#container-{{.}}">Container {{.}}</a></li>{{else}}<li>None</li>{{end}}</ul>
+<p>Owner: <a href="#layer-{{.Layer}}">Layer {{layerLabel .Layer}}</a></p>
+<h4>Permitted component dependencies</h4>{{template "componentLinks" .DependsOn}}
+<h4>Permitted modules</h4>{{template "strings" .Modules}}<a href="#contents">Contents</a></article>{{else}}<p>No components declared.</p>{{end}}<a href="#contents">Contents</a></section>
+</body></html>
+{{define "strings"}}<ul>{{range .}}<li>{{.}}</li>{{else}}<li>None</li>{{end}}</ul>{{end}}
+{{define "componentLinks"}}<ul>{{range .}}<li><a href="#component-{{.}}">Component {{.}}</a></li>{{else}}<li>None</li>{{end}}</ul>{{end}}
+{{define "relationships"}}<ul>{{range rows .}}<li>Source: <a href="#{{target .From}}">{{target .From}}</a> → Target: <a href="#{{target .To}}">{{target .To}}</a> — {{.Description}}{{if .Technology}} ({{.Technology}}){{end}}</li>{{else}}<li>None</li>{{end}}</ul>{{end}}

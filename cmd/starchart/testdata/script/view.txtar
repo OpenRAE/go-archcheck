@@ -1,0 +1,61 @@
+# View needs only the selected model, with no module or design records.
+starchart view
+stdout '<!DOCTYPE html>'
+stdout 'No components declared.'
+! stderr .
+starchart view -format json
+stdout '"report_version":1'
+stdout '"components":\[\]'
+! stderr .
+cp architecture/model.yaml custom.yaml
+starchart view -model custom.yaml -format json -format html
+stdout '<!DOCTYPE html>'
+exitcode 2 starchart view -help
+stderr 'usage: starchart view'
+stderr 'No Go packages or design records are necessary.'
+! stdout .
+exitcode 2 starchart view extra
+stderr 'unexpected argument'
+exitcode 2 starchart view -format xml
+stderr '-format must be html or json'
+exitcode 2 starchart view -model ../outside
+stderr 'relative file path'
+exitcode 2 starchart view -code=false
+stderr 'flag provided but not defined'
+exitcode 1 starchart view -model missing.yaml
+stderr 'read the model'
+exitcode 1 starchart view -model invalid.yaml
+stderr 'breaks the schema'
+! stdout .
+exitcode 1 starchart view -model malformed.yaml
+stderr 'decode the model'
+! stdout .
+
+-- architecture/model.yaml --
+version: 1
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: core
+    directory: internal/core
+    description: The core.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules: []
+-- invalid.yaml --
+version: 9
+-- malformed.yaml --
+version: [bad

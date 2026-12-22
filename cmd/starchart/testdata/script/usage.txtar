@@ -1,10 +1,13 @@
-# General help includes model-free inspection.
+# General help includes both report commands.
 exitcode 2 starchart -h
 stderr 'starchart inspect \[-tests\] \[-json\]'
+stderr 'usage: starchart view'
 
 # A usage error prints the usage and fails.
 exitcode 2 starchart extra
 stderr '^usage: starchart'
+stderr 'usage: starchart view'
+stderr 'starchart inspect \[-tests\] \[-json\]'
 exitcode 2 starchart -base-model base.yaml
 stderr '^usage: starchart'
 exitcode 2 starchart -unknown
