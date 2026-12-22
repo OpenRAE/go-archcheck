@@ -5,7 +5,7 @@ module: github.com/autarchy-ai/starchart
 system:
   id: starchart
   name: Starchart
-  description: Checks Go module architecture and system interface permissions.
+  description: Checks Go module architecture, design records and system interface permissions. Shows the packages and imports of one Go build.
 
 people:
   - id: developer
@@ -43,12 +43,12 @@ containers:
 layers:
   - id: command
     directory: cmd/starchart
-    description: Reads flags and files, runs checks, prints results and reserves design numbers.
+    description: Reads flags and files, runs checks, prints results and inspection reports, and reserves design numbers.
     uses: [code, record, model, finding]
     external: []
   - id: code
     directory: internal/code
-    description: Checks Go packages and compares local import reports with system permissions.
+    description: Loads Go packages for model checks and inspection of one build. Compares local import reports with system permissions.
     uses: [model, finding]
     external:
       - path: golang.org/x/tools/go/packages
@@ -91,12 +91,12 @@ layers:
 components:
   - id: command
     containers: [checker]
-    description: Reads flags and files, runs checks, prints results and reserves design numbers.
+    description: Reads flags and files, runs checks, prints results and inspection reports, and reserves design numbers.
     packages: [github.com/autarchy-ai/starchart/cmd/starchart]
     depends_on: [code, record, model, finding]
   - id: code
     containers: [checker]
-    description: Checks Go packages and compares local import reports with system permissions.
+    description: Loads Go packages for model checks and inspection of one build. Compares local import reports with system permissions.
     packages: [github.com/autarchy-ai/starchart/internal/code]
     depends_on: [model, finding]
     modules: [golang.org/x/tools, golang.org/x/mod]

@@ -286,7 +286,7 @@ func (c *systemChecker) compare(r model.ImportReport, im model.ImportEvidence) {
 	if provider != nil {
 		providerID = provider.ID
 	}
-	if selection.Kind == "unknown" {
+	if selection.Kind == unknownImportKind {
 		c.gap("unresolved-provider", r, im, providerID)
 		return
 	}

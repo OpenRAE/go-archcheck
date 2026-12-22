@@ -21,7 +21,7 @@ func TestLoadFixture(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads packages with the go command")
 	}
-	g, err := Load("testdata/fixture")
+	g, err := Load(t.Context(), "testdata/fixture")
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -59,7 +59,7 @@ func TestLoadFixture(t *testing.T) {
 }
 
 func TestLoadErrors(t *testing.T) {
-	if _, err := Load("testdata/missing"); err == nil {
+	if _, err := Load(t.Context(), "testdata/missing"); err == nil {
 		t.Errorf("Load() of a directory with no go.mod error = nil, want an error")
 	}
 }
@@ -78,7 +78,7 @@ func TestLoadPackageError(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "broken.go") {
+	if _, err := Load(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "broken.go") {
 		t.Errorf("Load() of a package with a syntax error = %v, want an error for broken.go", err)
 	}
 }
@@ -140,7 +140,7 @@ func TestLoadPortError(t *testing.T) {
 		"p/p_plan9.go":   "package p\n\nvar x int = \"text\"\n",
 		"p/p_windows.go": "package p\n",
 	})
-	_, err := Load(dir)
+	_, err := Load(t.Context(), dir)
 	if err == nil || !strings.Contains(err.Error(), "for plan9/386") || !strings.Contains(err.Error(), "p_plan9.go") {
 		t.Errorf("Load() of a package with a type error for plan9 = %v, want an error for plan9/386 and p_plan9.go", err)
 	}
@@ -278,7 +278,7 @@ func TestLoadCgoFileOfOtherPort(t *testing.T) {
 		"p/p.go":       "package p\n",
 		"p/c_plan9.go": "package p\n\nimport \"C\"\n",
 	})
-	g, err := Load(dir)
+	g, err := Load(t.Context(), dir)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -375,7 +375,7 @@ func checkLoadCanceledAfterStart(t *testing.T, exe, phase string) {
 			done <- err
 			return
 		}
-		_, err := LoadContext(ctx, dir)
+		_, err := Load(ctx, dir)
 		done <- err
 	}()
 	waitForBlockedQuery(t, root, done)
@@ -430,13 +430,16 @@ func TestLoadPreCanceled(t *testing.T) {
 		name string
 		run  func() error
 	}{
-		{"graph", func() error { _, err := LoadContext(ctx, dir); return err }},
+		{"graph", func() error { _, err := Load(ctx, dir); return err }},
 		{"included files", func() error { _, err := includedFiles(ctx, dir, ports(), []string{"p.go"}); return err }},
 		{"port", func() error {
 			_, err := (port{goos: "linux", goarch: "amd64"}).includes(ctx, dir, []string{"p.go"})
 			return err
 		}},
-		{"packages", func() error { _, err := load(ctx, dir, nil, []string{"./..."}, packages.NeedName); return err }},
+		{"packages", func() error {
+			_, err := load(&packages.Config{Context: ctx, Dir: dir, Tests: true, Mode: packages.NeedName}, "./...")
+			return err
+		}},
 		{"builder", func() error { b := graphBuilder{root: dir}; return b.add(ctx, nil, []string{"./..."}) }},
 		{"other ports", func() error { b := graphBuilder{root: dir}; _, err := b.addOtherPorts(ctx); return err }},
 	}
@@ -491,4 +494,40 @@ func TestOtherPortsCancellationCheckpoints(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestModulePathRejectsDuplicateDeclarations(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/m\nmodule example.com/other\n"})
+	if _, err := modulePath(dir); err == nil {
+		t.Fatal("accepted conflicting module declarations")
+	}
+}
+
+func TestPackageModuleError(t *testing.T) {
+	p := &packages.Package{Module: &packages.Module{Error: &packages.ModuleError{Err: "module failed"}}}
+	if err := packageErrors([]*packages.Package{p}); err == nil || !strings.Contains(err.Error(), "module failed") {
+		t.Fatalf("module error=%v", err)
+	}
+}
+
+func TestLoadRejectsOutsideSource(t *testing.T) {
+	dir := outsideSourceFixture(t)
+	g, err := Load(t.Context(), dir)
+	if err == nil || !cmp.Equal(g, Graph{}) {
+		t.Fatalf("graph=%+v error=%v", g, err)
+	}
+	if strings.Contains(err.Error(), "example.com/m/z") {
+		t.Fatalf("source data disclosed: %v", err)
+	}
+}
+
+func TestLoadOverlay(t *testing.T) {
+	overlayRegression(t, func(t *testing.T, dir string) {
+		t.Helper()
+		g, err := Load(t.Context(), dir)
+		if err == nil || !strings.Contains(err.Error(), "source overlays") || !cmp.Equal(g, Graph{}) {
+			t.Fatalf("graph=%+v error=%v", g, err)
+		}
+	})
 }

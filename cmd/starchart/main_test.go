@@ -282,9 +282,14 @@ func TestRunCodeLoadError(t *testing.T) {
 	}
 }
 
-func TestMainHelpListsSystem(t *testing.T) {
+func TestMainHelpListsSubcommands(t *testing.T) {
 	status, _, stderr := runCommand(t, []string{"-h"}, nil)
-	if status != 2 || !strings.Contains(stderr, "starchart system") {
-		t.Fatalf("main help omitted system: %s", stderr)
+	if status != 2 {
+		t.Fatalf("main help status = %d, want 2", status)
+	}
+	for _, command := range []string{"inspect", "system", "reserve"} {
+		if !strings.Contains(stderr, "starchart "+command) {
+			t.Errorf("main help omitted %s: %s", command, stderr)
+		}
 	}
 }

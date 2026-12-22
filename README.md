@@ -24,6 +24,21 @@ A successful check prints `starchart: no findings`.
 - [Look up system models, reports and results](docs/system.md)
 - [Read the design decisions](docs/decisions/README.md)
 
+## Discover packages and imports
+
+Run inspection from a Go module root before you create an architecture model.
+
+```sh
+starchart inspect
+starchart inspect -tests -json
+```
+
+Inspection shows the files and direct imports of one active Go build.
+The optional test variants stay separate.
+JSON reports use version `"1"` and include explicit gaps for unknown data.
+
+See [Inspect the current build](docs/check-module.md#inspect-the-current-build) for scope, exit statuses and safe operation.
+
 ## Origins and license
 
 Starchart continues the work of [OpenRÆ](https://github.com/OpenRAE) on `go-archcheck`.

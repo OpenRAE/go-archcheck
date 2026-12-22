@@ -1,7 +1,9 @@
+# General help includes all subcommands.
 exitcode 2 starchart -h
+stderr 'starchart inspect \[-tests\] \[-json\]'
 stderr 'starchart system'
-exitcode 2 starchart -h
-stderr 'starchart system'
+stderr 'starchart reserve'
+
 # A usage error prints the usage and fails.
 exitcode 2 starchart extra
 stderr '^usage: starchart'
