@@ -21,6 +21,15 @@ class CheckConfigTest(unittest.TestCase):
             main()
         self.assertIn("Validated", output.getvalue())
 
+    def test_html_templates_are_analyzed(self):
+        properties = dict(
+            line.split("=", 1)
+            for line in (check_config.ROOT / "sonar-project.properties").read_text().splitlines()
+            if line and not line.startswith("#")
+        )
+        self.assertIn(".tmpl", properties.get("sonar.html.file.suffixes", "").split(","))
+        self.assertEqual("OpenRAE_go-rae-archcheck", properties["sonar.projectKey"])
+
     def test_fork_identity_passes(self):
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "someone/fork"}), \
                 patch.object(sys, "stdout", io.StringIO()) as output:

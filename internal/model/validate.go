@@ -196,7 +196,7 @@ func (v *validator) checkComponent(c Component, containers, components map[strin
 // checkLayerOf checks that the packages of a component sit in one layer, and
 // that a component in an isolated layer depends on no component of that layer.
 func (v *validator) checkLayerOf(c Component) {
-	layer, ok := v.componentLayer(c)
+	layer, ok := ComponentLayer(v.model, c)
 	if !ok {
 		v.addf("the packages of component %q must sit in exactly one layer", c.ID)
 		return
@@ -209,17 +209,17 @@ func (v *validator) checkLayerOf(c Component) {
 		if !found {
 			continue
 		}
-		if l, ok := v.componentLayer(other); ok && l.ID == layer.ID {
+		if l, ok := ComponentLayer(v.model, other); ok && l.ID == layer.ID {
 			v.addf("component %q depends on %q in isolated layer %q", c.ID, d, layer.ID)
 		}
 	}
 }
 
-// componentLayer returns the one layer that holds every package of c.
-func (v *validator) componentLayer(c Component) (Layer, bool) {
+// ComponentLayer returns the one layer that holds every package of c.
+func ComponentLayer(m *Model, c Component) (Layer, bool) {
 	var found *Layer
 	for _, p := range c.Packages {
-		l, ok := LayerOf(v.model, strings.TrimSuffix(p, "/..."))
+		l, ok := LayerOf(m, strings.TrimSuffix(p, "/..."))
 		if !ok || (found != nil && found.ID != l.ID) {
 			return Layer{}, false
 		}
