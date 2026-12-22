@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+	"unicode"
 
 	"github.com/google/go-cmp/cmp"
 )
@@ -42,30 +44,7 @@ printf '{"Compiler":"gc","Arch":"%s"}' "$STARCHART_LOAD_ARCH"
 	t.Setenv("STARCHART_LOAD_ARCH", runtime.GOARCH)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(`version: 1
-module: example.com/m
-system:
-  id: m
-  name: M
-  description: A system.
-people: []
-external_systems: []
-relationships: []
-containers:
-  - id: app
-    name: App
-    technology: Go
-    description: The application.
-layers:
-  - id: core
-    directory: internal/core
-    description: The core.
-    uses: []
-    external: []
-components: []
-test_modules: []
-rules: []
-`)}}
+	fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(regressionCheckModel)}}
 	var out, errOut bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
@@ -123,9 +102,9 @@ func TestRegressionBaseNamesReadsWholeListing(t *testing.T) {
 }
 
 func TestRegressionCheckStdoutWriteFailure(t *testing.T) {
-	for _, w := range []io.Writer{failWriter{}, shortReportWriter{}} {
+	for _, w := range []io.Writer{regressionFailWriter{}, shortReportWriter{}} {
 		var stderr bytes.Buffer
-		fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(fixtureModel)}}
+		fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(regressionCheckModel)}}
 		status := run(t.Context(), []string{"-code=false"}, fsys, ".", environment{}, w, &stderr)
 		if status != 1 || !strings.Contains(stderr.String(), "write") {
 			t.Errorf("status=%d stderr=%q; want output failure", status, stderr.String())
@@ -136,3 +115,66 @@ func TestRegressionCheckStdoutWriteFailure(t *testing.T) {
 type shortReportWriter struct{}
 
 func (shortReportWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
+
+// regressionCheckModel is a valid model with no rules and no code to check.
+const regressionCheckModel = `version: 1
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: core
+    directory: internal/core
+    description: The core.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules: []
+`
+
+type regressionFailWriter struct{}
+
+func (regressionFailWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestRegressionCheckStderrTerminalControls(t *testing.T) {
+	name := "bad" + terminalControls() + ".md"
+	var out, stderr bytes.Buffer
+	fsys := fstest.MapFS{
+		"architecture/model.yaml":      {Data: []byte(regressionCheckModel)},
+		"architecture/designs/" + name: {Data: []byte("---\ndesign: 1\nissue: 1\ntitle: Start\n---\n")},
+	}
+	status := run(t.Context(), []string{"-code=false"}, fsys, ".", environment{}, &out, &stderr)
+	if status != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "the file name is not NNNN-slug.md") || !strings.Contains(stderr.String(), `bad\x00\x01`) {
+		t.Fatalf("status %d out %q stderr %q", status, out.String(), stderr.String())
+	}
+	assertNoTerminalControls(t, stderr.String())
+}
+
+func terminalControls() string {
+	var text strings.Builder
+	for r := rune(0); r <= 0x9f; r++ {
+		if unicode.IsControl(r) {
+			text.WriteRune(r)
+		}
+	}
+	return text.String()
+}
+
+func assertNoTerminalControls(t *testing.T, s string) {
+	t.Helper()
+	for _, r := range s {
+		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' {
+			t.Errorf("raw terminal control %U", r)
+		}
+	}
+}
