@@ -72,6 +72,32 @@ func TestBuildFlagsProcessOverridesSaved(t *testing.T) {
 	}
 }
 
+func TestBuildFlagsSavedCRLF(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		flags   string
+		rejects bool
+	}{
+		{"valid", "-tags=safe", false},
+		{"overlay", "-overlay=private-marker", true},
+		{"double-hyphen-overlay", "--overlay=private-marker", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"goenv": "GOPROXY=off\r\nGOFLAGS=-tags=old\r\nGOFLAGS=" + tc.flags + "\r\nGOSUMDB=off\r\n"})
+			env := []string{"GOENV=" + filepath.Join(dir, "goenv")}
+			flags, err := effectiveGoFlags(env)
+			if err != nil || flags != tc.flags {
+				t.Fatalf("saved flags = %q, %v; want %q", flags, err, tc.flags)
+			}
+			err = checkBuildFlags(t.Context(), env)
+			if (err != nil) != tc.rejects || err != nil && !strings.Contains(err.Error(), "source overlays") {
+				t.Fatalf("CRLF flags %q: %v; rejects=%t", flags, err, tc.rejects)
+			}
+		})
+	}
+}
+
 func FuzzSplitGoFlags(f *testing.F) {
 	for _, seed := range []string{"", "--overlay=x", `'-overlay=a b'`, `'-tags=a'--overlay=x`, `"unterminated`, "\x00\xff", `-ldflags='a b'`} {
 		f.Add(seed)

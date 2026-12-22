@@ -98,7 +98,7 @@ components:
     depends_on: [code, record, model, finding]
   - id: code
     containers: [checker]
-    description: Loads Go packages for model checks and for inspection of one build.
+    description: Loads Go packages for model checks. Gives inventory, declaration, type and shortest import path evidence for one build.
     packages: [github.com/autarchy-ai/starchart/internal/code]
     depends_on: [model, finding]
     modules: [golang.org/x/tools, golang.org/x/mod]

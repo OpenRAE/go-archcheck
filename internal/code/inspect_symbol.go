@@ -22,7 +22,7 @@ func InspectSymbol(ctx context.Context, dir string, tests bool, selector Selecto
 }
 
 func inspectSymbolWithLoader(ctx context.Context, dir string, tests bool, selector Selector, query inspectionLoader) (SymbolInspection, error) {
-	b, err := loadInspection(ctx, dir, tests, false, query)
+	b, err := loadInspection(ctx, dir, tests, false, query, nil)
 	if err != nil {
 		return SymbolInspection{}, err
 	}
@@ -189,7 +189,11 @@ func methodReceiver(fn *types.Func) types.Type {
 }
 
 func (b inspectionBuild) selectedDeclaration(p *packages.Package, obj types.Object, kind, receiver string, companions map[string]bool) (selectedDeclaration, error) {
-	d := InspectionDeclaration{Package: inspectionIdentity(p, companions), Kind: kind, Name: obj.Name()}
+	identity, err := inspectionIdentity(p, companions)
+	if err != nil {
+		return selectedDeclaration{}, err
+	}
+	d := InspectionDeclaration{Package: declarationIdentity(identity), Kind: kind, Name: obj.Name()}
 	if receiver != "" {
 		d.Receiver = new(receiver)
 	}

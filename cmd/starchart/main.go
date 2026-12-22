@@ -5,7 +5,7 @@
 //	starchart [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
 //	starchart view [-model path] [-format html|json]
 //	starchart reserve -repo owner/name -issue N [-designs dir]
-//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]
+//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]
 //
 // The command checks the model, design records, and Go packages. The
 // -code=false flag skips the package check. The -base-model and -base-designs
@@ -20,15 +20,26 @@
 // The reserve command uses GH_TOKEN to create a reservation tag in GitHub.
 // The token needs write access to the repository contents.
 //
-// The inspect command reports one Go build without an architecture model.
+// The inspect command reports packages and direct imports of one Go build
+// without an architecture model.
 // Use -symbol to select a declaration and its module uses. Use -type with
-// -interface to check value and pointer satisfaction. See docs/model.md for
-// selectors, report fields, evidence limits and diagnostics.
+// -interface to check value and pointer satisfaction.
+//
+// See docs/model.md for selectors, report fields, evidence limits and diagnostics.
+//
+// The -tests flag includes separate test variants, and -json selects JSON.
+// The -path flag requires two exact package selectors and shows one shortest
+// directed import path with a physical source site per step. Production uses
+// a package path; test variants use PATH:VARIANT:FORTEST with -tests.
+//
+// Inventory and declaration/type JSON have version 1; path JSON has version 2.
+// External packages can terminate a path but cannot supply outgoing edges.
 //
 // The check exits with status 0 when it has no findings. It exits with
 // status 1 when it reports findings or an error. The reserve command exits
 // with status 0 when it prints the reserved number and status 1 on error.
 // Inspection exits with status 0 for a complete report and 1 on error.
+// Present but unreachable endpoints give found=false with status 0.
 // All forms use status 2 for a usage error or a request for help.
 package main
 

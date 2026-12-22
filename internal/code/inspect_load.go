@@ -20,7 +20,7 @@ type inspectedPackage struct {
 	report InspectionPackage
 }
 
-func loadInspection(ctx context.Context, dir string, tests, inventory bool, query inspectionLoader) (inspectionBuild, error) {
+func loadInspection(ctx context.Context, dir string, tests, inventory bool, query inspectionLoader, evidence *inspectionEvidence) (inspectionBuild, error) {
 	config, mod, err := inspectionConfig(ctx, dir, tests)
 	if err != nil {
 		return inspectionBuild{}, err
@@ -48,7 +48,7 @@ func loadInspection(ctx context.Context, dir string, tests, inventory bool, quer
 			return inspectionBuild{}, err
 		}
 	}
-	entries, err := inspectionEntries(ctx, graph, root, mod, tests, standard)
+	entries, err := inspectionEntries(ctx, graph, root, mod, tests, standard, evidence)
 	if err != nil {
 		return inspectionBuild{}, err
 	}

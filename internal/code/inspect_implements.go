@@ -12,7 +12,7 @@ func InspectImplements(ctx context.Context, dir string, typ, iface Selector) (Im
 }
 
 func inspectImplementsWithLoader(ctx context.Context, dir string, typ, iface Selector, query inspectionLoader) (ImplementsInspection, error) {
-	b, err := loadInspection(ctx, dir, false, false, query)
+	b, err := loadInspection(ctx, dir, false, false, query, nil)
 	if err != nil {
 		return ImplementsInspection{}, err
 	}

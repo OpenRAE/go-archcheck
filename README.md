@@ -34,11 +34,18 @@ Run inspection from a Go module root before you create an architecture model.
 ```sh
 starchart inspect
 starchart inspect -tests -json
+starchart inspect -path example.com/m example.com/m/helper
 ```
 
 Inspection shows the files and direct imports of one active Go build.
 The optional test variants stay separate.
-JSON reports use version `"1"` and include explicit gaps for unknown data.
+
+Use `-path FROM TO` to show one shortest directed import path with a source site for each step.
+The search stops at packages outside the module inventory.
+
+Inventory and declaration/type JSON use version `"1"`.
+Path JSON uses version `"2"`.
+All reports include explicit gaps for unknown data.
 
 Use [declaration and type queries](docs/check-module.md#trace-a-declaration) to find uses or check an interface.
 

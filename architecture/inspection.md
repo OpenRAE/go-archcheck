@@ -1,6 +1,6 @@
 # Package inspection for one Go build
 
-This design specifies the inventory in [proposal 0011](../docs/decisions/0011-semantic-evidence.md).
+This design specifies the inventory and the import path query in [proposal 0011](../docs/decisions/0011-semantic-evidence.md).
 [Decision 0019](../docs/decisions/0019-starchart.md) gives the command name.
 The [model](model.yaml) gives the component boundaries.
 
@@ -17,30 +17,67 @@ The ordinary command and `reserve` keep their flags and exit status.
 The help text is as follows.
 
 ```text
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
-  -tests               Include separate test variants for inventory or -symbol.
-  -json                Write JSON version 1 instead of text.
+  -tests               Include separate test variants for inventory, -symbol or -path.
+  -json                Inventory and declaration/type queries write version 1; the path query writes version 2.
   -symbol selector     Show a declaration and its uses in this module.
   -type selector       Check the value and pointer against -interface.
   -interface selector  Select the interface for -type.
+  -path                Show one shortest import path and its source sites.
 Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
 Omit the pointer star. Use -type and -interface together without -tests.
+Use -path alone with two package selectors after all flags.
+Use a package path for production, also with -tests.
+For a test variant, use -tests and PATH:VARIANT:FORTEST.
+Use internal, external or recompiled for VARIANT.
+Use the package path under test for FORTEST.
+FROM must be in the module.
+TO can also be a direct import of any package in the module, except C.
+The search stops at packages outside the inventory.
 A gap identifies a limit of the evidence.
 ```
 
 General help prints the same first line before the flag list.
 Ordinary error messages stay the same.
+A separate Go `flag.FlagSet` uses `ContinueOnError`, three Boolean flags and three string flags.
 
-A separate Go `flag.FlagSet` uses `ContinueOnError`, two Boolean flags and three string flags.
-
-Both Boolean flags start at false.
+All Boolean flags start at false.
 Go flag syntax permits any flag order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
 The last value of each flag applies.
 
-A final `--` ends flag processing.
-No operands or other options are valid.
+Flag processing stops at `--` or the first operand.
+If `-path` is false, the command accepts no operands.
+If `-path` is true, the command accepts exactly two operands after the flags.
+
+The command rejects `-path` with `-symbol`, `-type` or `-interface` before the load.
+
+The first operand selects the source package.
+The second selects the target package.
+
+For example, this query starts at an external test package in the module.
+
+```sh
+starchart inspect -tests -path example.org/m_test:external:example.org/m example.org/m/helper:recompiled:example.org/m
+```
+
+Each selector gives one exact identity.
+A path alone selects `production` with a null `forTest`.
+The three fields of a test selector give the identity tuple in inventory order.
+
+The command accepts only the three test variants in the help text with `-tests`.
+
+The command separates the fields at each colon.
+It uses the same predicate in the code package for `PATH` and `FORTEST`.
+The predicate applies the `inspectionPath` checks before the additional selector checks.
+
+Each slash-separated element contains only ASCII letters, digits, dot, underscore, tilde or hyphen.
+An empty element or a final dot in an element gives a usage error.
+A path that starts with a hyphen or contains `...` also gives a usage error.
+
+The command compares bytes without a change of case or path normalization.
+Selectors supply no file names, Go patterns or build flags.
 
 The command discards the flag parser output.
 It sends the help text to standard error on `flag.ErrHelp` (`-h` or `-help`).
@@ -48,8 +85,8 @@ It sends the help text to standard error on `flag.ErrHelp` (`-h` or `-help`).
 For other usage errors it sends `starchart inspect: invalid arguments` and then the help text.
 Both cases give status 2.
 
-Only a complete report goes to standard output.
-Status 0 includes an empty inventory.
+Status 0 gives one full report on standard output.
+This includes an empty inventory and a path query without a connection.
 The command sends one diagnostic line to standard error for an operational error.
 
 Each line starts with `starchart inspect: `.
@@ -59,7 +96,9 @@ The following errors give status 1.
 | --- | --- |
 | Root or module declaration error | `check go.mod in the current directory` |
 | Go load or package error | `check the Go build and its dependencies` |
-| Missing or conflicting inventory data | `incomplete package inventory` |
+| Missing or conflicting evidence, including duplicate identities | `incomplete package inventory` |
+| No selected source in the module | `source package not in module inventory` |
+| No selected target in the graph | `target package not in import graph` |
 | Context cancellation | `inspection canceled` |
 | Report encoding or write error | `cannot write report` |
 
@@ -74,6 +113,12 @@ Consumers must check the exit status.
 ## Load boundary
 
 `code.Inspect(ctx, dir, tests)` gives the command one inventory or an error category.
+`code.InspectPath(ctx, dir, tests, from, to)` accepts two package identities.
+It gives the command one path report or an error category.
+
+All inspection operations use `loadInspection` for one load and validation path.
+The loader accepts optional path evidence and retains typed packages for semantic queries.
+
 The command owns the interrupt context, flags, streams and both report formats.
 
 The code package owns Go types and file positions.
@@ -121,11 +166,11 @@ The public package API does not give all these settings.
 
 | Field | Evidence |
 | --- | --- |
-| `goVersion` | Unknown. The module language version and the Starchart runtime cannot identify the selected Go toolchain. |
-| `goos`, `goarch` | Each explicit target setting in the Go driver environment after a successful load. Use only known Go target names. |
-| `tags` | Unknown. The driver does not give the effective tag list. |
-| `cgo` | Explicit `CGO_ENABLED` values 0 and 1 give false and true. A selected source import of `C` also proves true. |
-| `tests` | The Boolean value from the command. |
+| `goVersion` | Unknown: the module language version and the Starchart runtime cannot identify the selected Go toolchain |
+| `goos`, `goarch` | Each explicit target setting from known Go target names in the Go driver environment after a successful load |
+| `tags` | Unknown: the driver does not give the effective tag list |
+| `cgo` | False for explicit `CGO_ENABLED=0`, true for explicit `CGO_ENABLED=1` or a selected source import of `C` |
+| `tests` | The Boolean value from the command |
 
 An absent or unrecognized setting gives null.
 The existing `ports()` list supplies the GOOS and GOARCH names.
@@ -180,10 +225,10 @@ Different objects with the same public identity cause an error.
 
 | Variant | Condition |
 | --- | --- |
-| `production` | Empty `ForTest` after exclusion of test executables. |
-| `internal` | Nonempty `ForTest` equals `PkgPath`. |
-| `external` | The path is `ForTest + "_test"`. The files are test files in the directory of the package under test. |
-| `recompiled` | Other packages with nonempty `ForTest`. |
+| `production` | Empty `ForTest` after exclusion of test executables |
+| `internal` | Nonempty `ForTest` equal to `PkgPath` |
+| `external` | Path `ForTest + "_test"`, with test files in the directory of the package under test |
+| `recompiled` | Other packages with nonempty `ForTest` |
 
 The loader first identifies test executables in test mode.
 Go gives each such package the name `main`, an empty `ForTest` and the path of a companion package plus `.test`.
@@ -252,6 +297,96 @@ No replacement directory goes to the report.
 Missing module evidence without a standard package match gives `unknown`.
 A module error stops inspection.
 
+## Import path graph
+
+Only a path query needs a graph of source imports.
+For each real import, `inspectImport` gives the loader the target object with the occurrence.
+The loader keeps the source object, target object and physical site together in memory.
+
+It keeps these associations separate from the public inventory.
+File order can change when `finishInspection` sorts the inventory.
+
+The graph uses the package identities from `inspectionEntries`.
+The same variant rules apply to targets outside the module.
+The variant function uses the package path, `ForTest`, directory and file metadata.
+
+It reads no dependency source files.
+The loader uses the companion table from the source load for both groups.
+Each object has one identity in this load.
+
+Two different objects with one identity stop the query, even for a terminal target.
+
+| Package evidence | Source | Target | Outgoing edges |
+| --- | --- | --- | --- |
+| Module inventory entry, including an external test variant | Yes | Yes | Its original source imports |
+| Direct import from a module entry with kind `dependency` or `standard` | No | Yes | None |
+| Direct import with kind `unknown` | No | Yes | None |
+| Pseudo-import `C`, synthetic executable or empty placeholder | No | No | None |
+
+An edge goes from the package with the import to the exact target object of that import.
+A `main` target must have an inventory entry for that object.
+Only a source import can add a terminal target.
+
+Packages that occur only behind a terminal target are absent from this graph.
+The graph has no edges for `C` or compiler inputs alone.
+
+An unknown owner gives a `module` gap.
+The typed target still proves the direct import.
+The search makes no claim about paths through packages without proof of module membership.
+
+Unknown build settings also stay in the report.
+A missing real target, identity or physical site stops the query.
+
+The loader completes all evidence checks before endpoint selection.
+The source check comes first.
+If the graph has no eligible package for a selector, the command gives the applicable package diagnostic.
+
+This rule also applies to an empty inventory.
+The pseudo-import `C` gives no package for either selector.
+The command accepts no partial identity or variant pattern.
+
+An incorrect selector format gives a usage error before the load.
+
+### Shortest path
+
+The search uses directed breadth-first search with a first-in, first-out queue.
+Each edge has a length of one.
+A Go slice and a predecessor map keep each import site with its edge without a graph library or an ID conversion.
+
+For each source, the search sorts all its edges together with `slices.SortFunc`.
+The first key is the target identity in inventory order.
+The next keys are the relative file path, line and byte column, in that order.
+
+Only the first site for a given edge can occur in the path.
+The inventory keeps all occurrences.
+
+The search marks the source when it puts the source in the queue.
+For each new target, the search records the predecessor and the site when it adds the target to the queue.
+Each identity goes into the queue only once, even in a cycle.
+
+A Go import cycle with a load error stops inspection before the search.
+
+The first visit gives the shortest path with the first sequence of identities in tuple order.
+If the queue becomes empty before a visit to the target, the result is `found=false`.
+
+The search follows the predecessors from the target.
+The report gives the steps in the opposite order.
+The search examines the caller context between packages, during edge processing and during path reconstruction.
+
+Two steps connect only at the same package identity.
+The two ends of one edge can have different `forTest` values.
+Component membership gives no connection.
+
+```mermaid
+flowchart LR
+    A[External test of m] -->|x_test.go| B[Helper for test of m]
+    B -->|h.go| C[Internal test of m]
+    D[Production helper] -->|h.go| E[Production m]
+```
+
+In this example, the two copies of the helper use the same file.
+The external test has no path to production `m`.
+
 ## Report version 1
 
 JSON uses the following field order and types.
@@ -310,6 +445,43 @@ Null comes first.
 - Files use path order, then the compact JSON of their sorted imports.
 - Imports use path, line, column, kind, module and replacement in that order.
 
+## Path report version 2
+
+Both formats use one result in source-to-target order.
+The scope, gaps, field order convention, escaping and line endings follow version 1.
+The gaps apply to the full inventory.
+
+Each endpoint gives its identity and its ownership kind.
+
+```text
+Report   = {version: "2", scope: Scope, gaps: [string], from: Endpoint,
+            to: Endpoint, found: bool, steps: [Step]}
+Endpoint = {path: string, variant: string, forTest: string?, kind: string}
+Step     = {to: Endpoint, file: string, line: integer, column: integer}
+```
+
+The first step starts at `from`.
+Each other step starts at the target of the step before it.
+Each site identifies the import in the source of that step.
+
+The last step ends at the report target.
+
+| Condition | `found` | `steps` |
+| --- | --- | --- |
+| Same eligible identity | true | `[]` |
+| Different identities with a path | true | One step per import |
+| Both identities present without a path in this graph | false | `[]` |
+
+Text starts with the version 1 scope and gaps lines.
+The next two lines give the query and its result.
+Each step adds one line.
+
+```text
+from <path> <variant> <forTest> <kind>
+to <path> <variant> <forTest> <kind> found=<found>
+  step <path> <variant> <forTest> <kind> at <file>:<line>:<column>
+```
+
 ## Data flow and protection
 
 ```mermaid
@@ -319,7 +491,14 @@ flowchart LR
         CLI[Command]
         Code[Package inspection]
         Facts[(Inventory in memory)]
+        Edges[(Source import graph in memory)]
+        Search[Package path search]
         CLI -->|Context, directory, tests| Code
+        CLI -->|Context and two identities| Search
+        Code -->|Package objects and physical sites| Edges
+        Edges -->|Identities and directed edges with sites| Search
+        Facts -->|Scope and gaps| Search
+        Search -->|Path report or error category| CLI
         Code -->|Sorted facts and gaps| Facts
         Facts -->|Inventory| CLI
         Code -->|Error category| CLI
@@ -354,13 +533,16 @@ The command gives no isolation from those actions.
 
 | Boundary and threat | Control | Verification |
 | --- | --- | --- |
-| Caller arguments can disclose data in errors. | Fixed diagnostics exclude arguments and raw errors. | Invalid options and load errors with marker text leave no marker on either stream. |
-| Workspace names can corrupt the report. | JSON escaping protects both formats. Invalid UTF-8 stops inspection. | Names with quotes and control characters preserve record boundaries. |
-| Workspace links and line directives can give false sites. | Physical paths and unadjusted positions protect site identity. | Outside source links stop the report. A line directive leaves the byte column unchanged. |
-| Build settings can mix incompatible files. | One typed load supplies the inventory. | Opposite targets give separate file sets. Repeated loads give identical bytes for fixed inputs. |
-| Build tools can read secrets or send private data. | Untrusted builds need an isolated job without credentials and with restricted network access. | An offline job with local dependencies needs no reservation token. |
-| Build tools can exhaust memory or time. | The job limits resources. The loader uses the interrupt context. | Cancellation stops output. |
-| An output error can leave incomplete data. | Consumers check status before use. | Failed and short writes give status 1. |
+| Caller arguments can disclose data in errors | Fixed diagnostics exclude arguments and raw errors | Invalid options and load errors with marker text leave no marker on either stream |
+| Selectors can change a Go query | Only the search receives the identities | A flag or pattern in a selector gives status 2 |
+| A shared path can connect different test copies | Each source import supplies its target object | A test copy cannot use an import from a different copy |
+| A dependency can import a module package | Only inventory entries supply outgoing edges | A workspace peer can be the target, but a path through that peer gives `found=false` |
+| Workspace names can corrupt the report | JSON escaping protects both formats, and invalid UTF-8 stops inspection | Names with quotes and control characters preserve record boundaries |
+| Workspace links and line directives can give false sites | Physical paths and unadjusted positions protect site identity | Outside source links stop the report, and a line directive leaves the byte column unchanged |
+| Build settings can mix incompatible files | One typed load supplies the inventory | Opposite targets give separate file sets, and repeated loads give identical bytes for fixed inputs |
+| Build tools can read secrets or send private data | Untrusted builds need an isolated job without credentials and with restricted network access | An offline job with local dependencies needs no reservation token |
+| Build tools can exhaust memory or time | The job limits resources, and the loader uses the interrupt context | Cancellation stops output |
+| An output error can leave incomplete data | Consumers check status before use | Failed and short writes give status 1 |
 
 Reports disclose package names, module paths and relative file names by design.
 The caller controls access to reports.

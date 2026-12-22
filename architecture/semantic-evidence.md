@@ -6,7 +6,7 @@ The command keeps the exact version 1 inventory when the caller gives no query f
 
 ## Query selection
 
-The command accepts a string after each query flag or after `=`.
+The declaration and type queries accept a string after each query flag or after `=`.
 Each value must be a valid selector.
 The last value of each flag applies.
 
@@ -14,6 +14,10 @@ The last value of each flag applies.
 | --- | --- |
 | `-symbol selector` | One declaration with a result for each matching variant. The caller can set `-tests`. |
 | `-type selector -interface selector` | One comparison. The caller must omit `-symbol` and must not set `-tests` to true. |
+
+The command also supports the separate [import path query](inspection.md#command-interface).
+It rejects `-path` with `-symbol`, `-type` or `-interface` before the load.
+Without `-path`, no operands are valid.
 
 The command rejects other combinations, empty selectors and syntax errors before the load.
 It writes `starchart inspect: invalid arguments` and the inspection help to standard error.
@@ -24,9 +28,13 @@ It returns a comparable selector with up to two candidates or a syntax error.
 It reads no files and starts no load.
 
 1. Split at the last dot after the last slash for `path.Name`.
+
 2. For `-symbol`, also try the preceding dot after that slash for `path.Receiver.Method`.
+
 3. Check each candidate separately. Require `inspectionPath` for the import path and `token.IsIdentifier` for each Go name.
+
 4. Exclude `_` as a Go name and `init` as a package member. Exclude pointer stars and type arguments.
+
 5. Reject the input if no candidate remains.
 
 The import path can contain dots.
@@ -67,12 +75,15 @@ The command keeps `code.Inspect(ctx, dir, tests)`.
 It calls `code.InspectSymbol(ctx, dir, tests, selector)` or `code.InspectImplements(ctx, dir, typ, iface)` for a query.
 Each function returns its report or an error category.
 
-The code package shares the load and validation part of `inspectWithLoader` across all three functions.
+The code package shares `loadInspection` across inventory, declaration, type and path queries.
 It keeps the graph, physical root, module identity and build scope until the report is complete.
 This gives both operands and all references the same Go type identities.
 
 Keep the fixed `./...` pattern, environment checks, load mode, root checks and graph traversal.
-Only the inventory needs the optional `std` ownership lookup.
+Inventory and path queries enable the optional `std` ownership lookup.
+Declaration and type queries omit it.
+
+The shared loader accepts optional `inspectionEvidence` for the path query.
 No selector supplies a pattern, file name, build flag or environment setting.
 
 Reuse the package, variant, source and import checks in `inspectionEntries` before the query.
@@ -105,7 +116,7 @@ The existing component permission covers its module.
 
 The queries add no model fields, rules, processes or services.
 The model schema, component and deployment boundaries and decision 0011 stay the same.
-A dependency path needs a separate query and its own variant edges.
+The separate `-path` query uses its own variant edges as specified in [inspection](inspection.md).
 
 ## Declaration identity
 

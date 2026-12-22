@@ -233,7 +233,7 @@ func TestSemanticCancelRetry(t *testing.T) {
 		}
 	})
 	t.Run("source traversal", func(t *testing.T) {
-		b, err := loadInspection(t.Context(), dir, false, false, graphLoader(roots))
+		b, err := loadInspection(t.Context(), dir, false, false, graphLoader(roots), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

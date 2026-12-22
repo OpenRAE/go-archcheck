@@ -9,6 +9,10 @@ import (
 )
 
 func inspectionRenderer(ctx context.Context, dir string, opts inspectOptions) (func(io.Writer) error, error) {
+	if opts.path {
+		r, err := code.InspectPath(ctx, dir, opts.tests, opts.from, opts.to)
+		return func(w io.Writer) error { return renderInspectionPath(w, r, opts.json) }, err
+	}
 	if opts.symbol != (code.Selector{}) {
 		r, err := code.InspectSymbol(ctx, dir, opts.tests, opts.symbol)
 		return func(w io.Writer) error { return renderSymbolInspection(w, r, opts.json) }, err
@@ -69,8 +73,5 @@ func renderSemanticHeader(w io.Writer, query, version string, scope code.Inspect
 	if err := inspectionLine(w, "query %s version=%s\n", query, version); err != nil {
 		return err
 	}
-	if err := renderInspectionScope(w, scope); err != nil {
-		return err
-	}
-	return inspectionLine(w, "gaps %s\n", gaps)
+	return renderInspectionHeader(w, scope, gaps)
 }

@@ -18,6 +18,10 @@ func TestInspectQueryFlags(t *testing.T) {
 		args  []string
 		valid bool
 	}{
+		{[]string{"-path", "-symbol=a/b.F", "a/b", "a/c"}, false},
+		{[]string{"-path", "-type=a/b.T", "-interface=a/b.I", "a/b", "a/c"}, false},
+		{[]string{"-path", "-type=a/b.T", "a/b", "a/c"}, false},
+		{[]string{"-path", "-interface=a/b.I", "a/b", "a/c"}, false},
 		{[]string{"-symbol", "a/b.F"}, true}, {[]string{"-symbol=a/b.T.M", "-tests", "-json"}, true},
 		{[]string{"-symbol=", "-symbol=a/b.F", "--"}, false},
 		{[]string{"-type=a/b.T", "-interface", "a/b.I", "-tests", "-tests=false"}, true},
@@ -33,6 +37,13 @@ func TestInspectQueryFlags(t *testing.T) {
 		opts, err := parseInspect(tc.args)
 		if (err == nil) != tc.valid {
 			t.Errorf("parse(%v) = %+v, %v", tc.args, opts, err)
+		}
+		if !tc.valid {
+			var out, errOut bytes.Buffer
+			status := runInspect(t.Context(), tc.args, "/no/such/private-marker", &out, &errOut)
+			if status != 2 || out.Len() != 0 || errOut.String() != "starchart inspect: invalid arguments\n"+wantInspectHelp {
+				t.Errorf("invalid query %v = %d, %q, %q", tc.args, status, out.String(), errOut.String())
+			}
 		}
 	}
 }
