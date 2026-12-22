@@ -3,12 +3,19 @@ exitcode 2 starchart -h
 stderr 'starchart inspect \[-tests\] \[-json\]'
 stderr 'starchart system'
 stderr 'starchart reserve'
+stderr 'usage: starchart view'
 
 # A usage error prints the usage and fails.
 exitcode 2 starchart extra
 stderr '^usage: starchart'
+stderr 'starchart system'
+stderr 'starchart reserve'
+stderr 'usage: starchart view'
+stderr 'starchart inspect \[-tests\] \[-json\]'
 exitcode 2 starchart -base-model base.yaml
 stderr '^usage: starchart'
+stderr 'starchart system'
+stderr 'starchart reserve'
 exitcode 2 starchart -unknown
 stderr 'flag provided but not defined: -unknown'
 
