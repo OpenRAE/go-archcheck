@@ -132,18 +132,18 @@ func ParseImportReport(data []byte) (*ImportReport, error) {
 	}
 	v, err := schema.ValidateImportReport(doc)
 	if err != nil || len(v) > 0 {
-		return nil, invalid("invalid-report")
+		return nil, invalid(RuleInvalidReport)
 	}
 	var r ImportReport
 	if err := json.Unmarshal(data, &r, json.RejectUnknownMembers(true)); err != nil {
-		return nil, invalid("invalid-report")
+		return nil, invalid(RuleInvalidReport)
 	}
 	if !ValidRevision(r.Revision) {
-		return nil, invalid("invalid-report")
+		return nil, invalid(RuleInvalidReport)
 	}
 	for _, im := range r.Imports {
 		if !validEvidence(r.Scope.Language, im) {
-			return nil, invalid("invalid-report")
+			return nil, invalid(RuleInvalidReport)
 		}
 	}
 	return &r, nil
@@ -162,21 +162,21 @@ func ParseBinding(data []byte) (*Binding, error) {
 	var b Binding
 	doc, err := strictJSON(data, BindingLimit, &b)
 	if err != nil {
-		if err.Error() == "resource-limit" {
+		if err.Error() == RuleResourceLimit {
 			return nil, err
 		}
-		return nil, invalid("invalid-binding")
+		return nil, invalid(RuleInvalidBinding)
 	}
 	if !ValidUnitID(b.Consumer) || !ValidUnitID(b.Provider) || b.Consumer == b.Provider || !ValidRevision(b.Resolution.Revision) {
-		return nil, invalid("invalid-binding")
+		return nil, invalid(RuleInvalidBinding)
 	}
 	fields, ok := doc.(map[string]any)
 	if !ok {
-		return nil, invalid("invalid-binding")
+		return nil, invalid(RuleInvalidBinding)
 	}
 	v, err := schema.ValidateResolution(fields["resolution"])
 	if err != nil || len(v) > 0 || !validSelection(b.Resolution) || b.Resolution.Kind != "go" && (b.Resolution.Kind != Python || b.Resolution.Detail != "exact") {
-		return nil, invalid("invalid-binding")
+		return nil, invalid(RuleInvalidBinding)
 	}
 	return &b, nil
 }

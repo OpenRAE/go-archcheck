@@ -14,6 +14,14 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// Input validation rules are shared by parsers and system comparison diagnostics.
+const (
+	RuleResourceLimit  = "resource-limit"
+	RuleInvalidReport  = "invalid-report"
+	RuleInvalidModel   = "invalid-model"
+	RuleInvalidBinding = "invalid-binding"
+)
+
 // Limits bound input processing before evidence comparison.
 const (
 	ModelLimit     = 1 << 20
@@ -51,18 +59,18 @@ func safeString(s string) bool {
 
 func strictJSON(data []byte, limit int, dst any) (any, error) {
 	if len(data) > limit {
-		return nil, invalid("resource-limit")
+		return nil, invalid(RuleResourceLimit)
 	}
 	if err := checkJSONTokens(data); err != nil {
 		return nil, err
 	}
 	var doc any
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, invalid("invalid-report")
+		return nil, invalid(RuleInvalidReport)
 	}
 	if dst != nil {
 		if err := json.Unmarshal(data, dst, json.RejectUnknownMembers(true)); err != nil {
-			return nil, invalid("invalid-report")
+			return nil, invalid(RuleInvalidReport)
 		}
 	}
 	return doc, nil
@@ -70,25 +78,25 @@ func strictJSON(data []byte, limit int, dst any) (any, error) {
 
 func strictSystem(data []byte) (any, error) {
 	if len(data) > ModelLimit {
-		return nil, invalid("resource-limit")
+		return nil, invalid(RuleResourceLimit)
 	}
 	if !utf8.Valid(data) {
-		return nil, invalid("invalid-model")
+		return nil, invalid(RuleInvalidModel)
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var root, extra yaml.Node
 	if err := dec.Decode(&root); err != nil {
-		return nil, invalid("invalid-model")
+		return nil, invalid(RuleInvalidModel)
 	}
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, invalid("invalid-model")
+		return nil, invalid(RuleInvalidModel)
 	}
 	if err := checkNode(&root, 0); err != nil {
 		return nil, err
 	}
 	var doc any
 	if err := root.Decode(&doc); err != nil {
-		return nil, invalid("invalid-model")
+		return nil, invalid(RuleInvalidModel)
 	}
 	return doc, nil
 }
@@ -98,7 +106,7 @@ func checkNode(n *yaml.Node, depth int) error {
 		depth++
 	}
 	if depth > 16 {
-		return invalid("resource-limit")
+		return invalid(RuleResourceLimit)
 	}
 	if err := checkNodeValue(n); err != nil {
 		return err
@@ -122,7 +130,7 @@ func checkKeys(n *yaml.Node) error {
 	for i := 0; i < len(n.Content); i += 2 {
 		k := n.Content[i]
 		if k.Kind != yaml.ScalarNode || k.Tag != "!!str" || k.Value == "<<" || keys[k.Value] {
-			return invalid("invalid-model")
+			return invalid(RuleInvalidModel)
 		}
 		keys[k.Value] = true
 	}
@@ -137,13 +145,13 @@ func checkJSONTokens(data []byte) error {
 			break
 		}
 		if err != nil {
-			return invalid("invalid-report")
+			return invalid(RuleInvalidReport)
 		}
 		if dec.StackDepth() > 16 {
-			return invalid("resource-limit")
+			return invalid(RuleResourceLimit)
 		}
 		if token.Kind() == '"' {
-			if err := checkScalar(token.String(), "invalid-report"); err != nil {
+			if err := checkScalar(token.String(), RuleInvalidReport); err != nil {
 				return err
 			}
 		}
@@ -153,7 +161,7 @@ func checkJSONTokens(data []byte) error {
 
 func checkScalar(value, rule string) error {
 	if len(value) > 512 {
-		return invalid("resource-limit")
+		return invalid(RuleResourceLimit)
 	}
 	if !safeString(value) {
 		return invalid(rule)
@@ -163,13 +171,13 @@ func checkScalar(value, rule string) error {
 
 func checkNodeValue(n *yaml.Node) error {
 	if n.Anchor != "" || n.Kind == yaml.AliasNode || n.Style&yaml.TaggedStyle != 0 {
-		return invalid("invalid-model")
+		return invalid(RuleInvalidModel)
 	}
 	if n.Kind == yaml.ScalarNode {
 		if n.Tag != "!!str" {
-			return invalid("invalid-model")
+			return invalid(RuleInvalidModel)
 		}
-		if err := checkScalar(n.Value, "invalid-model"); err != nil {
+		if err := checkScalar(n.Value, RuleInvalidModel); err != nil {
 			return err
 		}
 	}

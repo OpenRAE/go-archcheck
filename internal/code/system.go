@@ -10,6 +10,11 @@ import (
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
+const (
+	gapRevisionMismatch   = "revision-mismatch"
+	gapUnresolvedProvider = "unresolved-provider"
+)
+
 // SystemResult keeps observed imports separate from declared service intent.
 type SystemResult struct {
 	Version  string        `json:"version"`
@@ -89,11 +94,11 @@ func systemGap(rule, unit string) Gap {
 		fix = "Supply -report " + unit + "=FILE."
 	case "missing-expectation":
 		fix = "Supply -expect " + unit + "=REV."
-	case "missing-binding", "invalid-binding":
+	case "missing-binding", model.RuleInvalidBinding:
 		fix = "Supply an independent CI binding for the exact selection."
-	case "revision-mismatch":
+	case gapRevisionMismatch:
 		fix = "Regenerate the report at the expected checkout revision."
-	case "resource-limit":
+	case model.RuleResourceLimit:
 		fix = "Reduce the input size or split the comparison."
 	}
 	return Gap{Rule: rule, Unit: unit, Message: "The comparison lacks valid evidence.", Fix: fix}
@@ -106,7 +111,7 @@ func (r *SystemResult) Normalize() {
 	r.Services = ordered(r.Services)
 	r.Findings = ordered(r.Findings)
 	r.Gaps = ordered(r.Gaps)
-	overflow := systemGap("resource-limit", "")
+	overflow := systemGap(model.RuleResourceLimit, "")
 	if i := slices.Index(r.Gaps, overflow); i >= 0 {
 		r.Gaps = append(slices.Delete(r.Gaps, i, i+1), overflow)
 	}
@@ -166,19 +171,19 @@ type systemChecker struct {
 func CheckSystem(ctx context.Context, s *model.System, reports []model.ImportReport, expected map[string]string, bindings []model.Binding, inputGaps ...Gap) SystemResult {
 	c := systemChecker{policy: s, result: NewSystemResult(), units: map[string]model.Unit{}, reports: map[string]model.ImportReport{}, bindings: map[string]model.Binding{}, used: map[string]bool{}, blocked: map[string]bool{}, invalidBindings: map[string]bool{}, seen: map[resultKey]bool{}, public: map[string]model.Interface{}, grants: map[model.Grant]bool{}}
 	if s == nil || s.Validate() != nil {
-		c.addGap("invalid-model", "")
+		c.addGap(model.RuleInvalidModel, "")
 		return c.result
 	}
 	count := 0
 	for _, r := range reports {
 		if len(r.Imports) > model.ImportLimit-count {
-			c.addGap("resource-limit", "")
+			c.addGap(model.RuleResourceLimit, "")
 			return c.result
 		}
 		count += len(r.Imports)
 	}
 	if len(inputGaps)+len(s.Services) > model.ResultLimit-1 || len(reports) > model.ResultLimit || len(bindings) > model.ResultLimit || len(expected) > model.ResultLimit {
-		c.addGap("resource-limit", "")
+		c.addGap(model.RuleResourceLimit, "")
 		return c.result
 	}
 	for _, g := range inputGaps {
@@ -194,7 +199,7 @@ func CheckSystem(ctx context.Context, s *model.System, reports []model.ImportRep
 	for _, key := range slices.Sorted(maps.Keys(c.bindings)) {
 		b := c.bindings[key]
 		if !c.used[key] && !c.invalidBindings[key] {
-			g := systemGap("invalid-binding", b.Consumer)
+			g := systemGap(model.RuleInvalidBinding, b.Consumer)
 			g.Provider = b.Provider
 			addResult(&c, "gap", &c.result.Gaps, g)
 		}
@@ -263,7 +268,7 @@ func (c *systemChecker) indexBindings(bindings []model.Binding) {
 		key := b.Consumer + "/" + b.Provider
 		if _, exists := c.bindings[key]; exists || !consumer || !provider || b.Consumer == b.Provider {
 			c.invalidBindings[key] = true
-			g := systemGap("invalid-binding", b.Consumer)
+			g := systemGap(model.RuleInvalidBinding, b.Consumer)
 			g.Provider = b.Provider
 			addResult(c, "gap", &c.result.Gaps, g)
 			continue
@@ -287,7 +292,7 @@ func (c *systemChecker) compare(r model.ImportReport, im model.ImportEvidence) {
 		providerID = provider.ID
 	}
 	if selection.Kind == unknownImportKind {
-		c.gap("unresolved-provider", r, im, providerID)
+		c.gap(gapUnresolvedProvider, r, im, providerID)
 		return
 	}
 	if language == model.Python && selection.Detail == "collapsed" {
@@ -295,7 +300,7 @@ func (c *systemChecker) compare(r model.ImportReport, im model.ImportEvidence) {
 		return
 	}
 	if !c.consistent(language, im, provider) {
-		c.gap("unresolved-provider", r, im, providerID)
+		c.gap(gapUnresolvedProvider, r, im, providerID)
 		return
 	}
 	if provider == nil {
@@ -303,7 +308,7 @@ func (c *systemChecker) compare(r model.ImportReport, im model.ImportEvidence) {
 	}
 	if provider.ID == r.Unit {
 		if selection.Revision != "" && selection.Revision != r.Revision {
-			c.gap("revision-mismatch", r, im, provider.ID)
+			c.gap(gapRevisionMismatch, r, im, provider.ID)
 		}
 		return
 	}
@@ -311,11 +316,11 @@ func (c *systemChecker) compare(r model.ImportReport, im model.ImportEvidence) {
 		return
 	}
 	if selection.Revision == "" {
-		c.gap("unresolved-provider", r, im, provider.ID)
+		c.gap(gapUnresolvedProvider, r, im, provider.ID)
 		return
 	}
 	if selection.Revision != c.reports[provider.ID].Revision {
-		c.gap("revision-mismatch", r, im, provider.ID)
+		c.gap(gapRevisionMismatch, r, im, provider.ID)
 		return
 	}
 	c.compareBinding(r, im, provider)
@@ -325,7 +330,7 @@ func (c *systemChecker) compareBinding(r model.ImportReport, im model.ImportEvid
 	selection := im.Resolution
 	key := r.Unit + "/" + provider.ID
 	if c.invalidBindings[key] {
-		c.gap("invalid-binding", r, im, provider.ID)
+		c.gap(model.RuleInvalidBinding, r, im, provider.ID)
 		return
 	}
 	b, ok := c.bindings[key]
@@ -337,7 +342,7 @@ func (c *systemChecker) compareBinding(r model.ImportReport, im model.ImportEvid
 	a, _ := json.Marshal(selection, json.Deterministic(true))
 	bound, _ := json.Marshal(b.Resolution, json.Deterministic(true))
 	if string(a) != string(bound) {
-		c.gap("invalid-binding", r, im, provider.ID)
+		c.gap(model.RuleInvalidBinding, r, im, provider.ID)
 		return
 	}
 	c.authorize(r, im, provider)
@@ -432,16 +437,16 @@ func (c *systemChecker) indexReport(r model.ImportReport, expected map[string]st
 	}
 	c.reports[r.Unit] = r
 	if r.Scope.Language != u.Language {
-		c.block("invalid-report", r.Unit)
+		c.block(model.RuleInvalidReport, r.Unit)
 	}
 	if revision, exists := expected[r.Unit]; exists && (r.Revision != revision || !model.ValidRevision(r.Revision)) {
-		c.block("revision-mismatch", r.Unit)
+		c.block(gapRevisionMismatch, r.Unit)
 	}
 	if r.Coverage.Status != "complete" || len(r.Coverage.Gaps) > 0 {
 		c.block("incomplete-coverage", r.Unit)
 	}
 	if !c.validSources(r, u.Language) {
-		c.block("invalid-report", r.Unit)
+		c.block(model.RuleInvalidReport, r.Unit)
 	}
 }
 

@@ -13,6 +13,8 @@ import (
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
+const inputErrorRule = "input-error"
+
 const systemHelp = `usage: starchart system -model FILE [-format text|json]
   [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...
 -model FILE: version 1 system model (required)
@@ -64,7 +66,7 @@ func runSystem(ctx context.Context, args []string, dir string, stdout, stderr io
 	result := code.NewSystemResult()
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		result.AddGap("input-error", "")
+		result.AddGap(inputErrorRule, "")
 	} else {
 		defer func() { _ = root.Close() }()
 		result = readSystem(ctx, opts, &systemReader{root: root})
@@ -83,8 +85,8 @@ func inputRule(err error, fallback string) string {
 	if invalid, ok := errors.AsType[*model.InputError](err); ok {
 		return invalid.Rule
 	}
-	if err != nil && err.Error() == "resource-limit" {
-		return "resource-limit"
+	if err != nil && err.Error() == model.RuleResourceLimit {
+		return model.RuleResourceLimit
 	}
 	return fallback
 }
@@ -92,12 +94,12 @@ func readSystem(ctx context.Context, opts systemOptions, reader *systemReader) c
 	result := code.NewSystemResult()
 	data, err := reader.read(ctx, opts.model, model.ModelLimit)
 	if err != nil {
-		result.AddGap(inputRule(err, "input-error"), "")
+		result.AddGap(inputRule(err, inputErrorRule), "")
 		return result
 	}
 	policy, err := model.ParseSystem(data)
 	if err != nil {
-		result.AddGap(inputRule(err, "invalid-model"), "")
+		result.AddGap(inputRule(err, model.RuleInvalidModel), "")
 		return result
 	}
 	units := map[string]bool{}
@@ -116,7 +118,7 @@ func systemExpectations(args []string, units map[string]bool, result *code.Syste
 	for _, arg := range args {
 		id, rev, ok := strings.Cut(arg, "=")
 		if !ok || !model.ValidUnitID(id) || !model.ValidRevision(rev) {
-			result.AddGap("input-error", "")
+			result.AddGap(inputErrorRule, "")
 			continue
 		}
 		if !units[id] {
@@ -138,7 +140,7 @@ func systemReports(ctx context.Context, opts systemOptions, reader *systemReader
 	for _, arg := range opts.reports {
 		id, name, ok := strings.Cut(arg, "=")
 		if !ok || !model.ValidUnitID(id) {
-			result.AddGap("input-error", "")
+			result.AddGap(inputErrorRule, "")
 			continue
 		}
 		if !units[id] {
@@ -161,16 +163,16 @@ func systemReports(ctx context.Context, opts systemOptions, reader *systemReader
 func systemReport(ctx context.Context, reader *systemReader, id, name string, result *code.SystemResult) *model.ImportReport {
 	data, err := reader.read(ctx, name, model.ReportLimit)
 	if err != nil {
-		result.AddGap(inputRule(err, "input-error"), id)
+		result.AddGap(inputRule(err, inputErrorRule), id)
 		return nil
 	}
 	report, err := model.ParseImportReport(data)
 	if err != nil {
-		result.AddGap(inputRule(err, "invalid-report"), id)
+		result.AddGap(inputRule(err, model.RuleInvalidReport), id)
 		return nil
 	}
 	if report.Unit != id {
-		result.AddGap("invalid-report", id)
+		result.AddGap(model.RuleInvalidReport, id)
 		return nil
 	}
 	return report
@@ -180,12 +182,12 @@ func systemBindings(args []string, reader *systemReader, result *code.SystemResu
 	for _, raw := range args {
 		reader.total += len(raw)
 		if reader.total > model.AggregateLimit {
-			result.AddGap("resource-limit", "")
+			result.AddGap(model.RuleResourceLimit, "")
 			return bindings
 		}
 		binding, err := model.ParseBinding([]byte(raw))
 		if err != nil {
-			result.AddGap(inputRule(err, "invalid-binding"), "")
+			result.AddGap(inputRule(err, model.RuleInvalidBinding), "")
 			continue
 		}
 		bindings = append(bindings, *binding)

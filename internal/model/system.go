@@ -94,20 +94,20 @@ func ParseSystem(data []byte) (*System, error) {
 	}
 	if fields, ok := doc.(map[string]any); ok {
 		if units, ok := fields["units"].([]any); ok && len(units) > 256 {
-			return nil, invalid("resource-limit")
+			return nil, invalid(RuleResourceLimit)
 		}
 	}
 	v, err := schema.ValidateSystem(doc)
 	if err != nil || len(v) > 0 {
-		return nil, invalid("invalid-model")
+		return nil, invalid(RuleInvalidModel)
 	}
 	raw, err := json.Marshal(doc)
 	if err != nil {
-		return nil, invalid("invalid-model")
+		return nil, invalid(RuleInvalidModel)
 	}
 	var s System
 	if err := json.Unmarshal(raw, &s, json.RejectUnknownMembers(true)); err != nil {
-		return nil, invalid("invalid-model")
+		return nil, invalid(RuleInvalidModel)
 	}
 	if err := s.Validate(); err != nil {
 		return nil, err
@@ -134,14 +134,14 @@ func (s *System) unitIndex() (map[string]Unit, error) {
 	units := map[string]Unit{}
 	for _, u := range s.Units {
 		if _, ok := units[u.ID]; ok || !NativeName(u.Language, u.Root) {
-			return nil, invalid("invalid-model")
+			return nil, invalid(RuleInvalidModel)
 		}
 		if u.Language == "go" && module.CheckPath(u.Root) != nil {
-			return nil, invalid("invalid-model")
+			return nil, invalid(RuleInvalidModel)
 		}
 		for _, p := range units {
 			if rootsConflict(u, p) {
-				return nil, invalid("invalid-model")
+				return nil, invalid(RuleInvalidModel)
 			}
 		}
 		units[u.ID] = u
@@ -162,11 +162,11 @@ func (s *System) interfaceIndex(units map[string]Unit) (map[string]Interface, er
 		u, ok := units[in.Owner]
 		key := in.Owner + "/" + in.ID
 		if _, exists := interfaces[key]; !ok || exists {
-			return nil, invalid("invalid-model")
+			return nil, invalid(RuleInvalidModel)
 		}
 		if in.Service != "" {
 			if services[in.Service] {
-				return nil, invalid("invalid-model")
+				return nil, invalid(RuleInvalidModel)
 			}
 			services[in.Service] = true
 		}
@@ -182,10 +182,10 @@ func (s *System) checkPublic(in Interface, u Unit, public map[string]bool) error
 		owner := s.Owner(u.Language, name)
 		key := u.Language + ":" + name
 		if !NativeName(u.Language, name) || owner == nil || owner.ID != u.ID || public[key] {
-			return invalid("invalid-model")
+			return invalid(RuleInvalidModel)
 		}
 		if u.Language == "go" && slices.Contains(strings.Split(name, "/"), "internal") {
-			return invalid("invalid-model")
+			return invalid(RuleInvalidModel)
 		}
 		public[key] = true
 	}
@@ -198,10 +198,10 @@ func validateGrants(grants []Grant, service bool, units map[string]Unit, interfa
 		provider, pok := units[g.Provider]
 		in, iok := interfaces[g.Provider+"/"+g.Interface]
 		if !cok || !pok || !iok || g.Consumer == g.Provider || seen[g] {
-			return invalid("invalid-model")
+			return invalid(RuleInvalidModel)
 		}
 		if service != (in.Service != "") || !service && consumer.Language != provider.Language {
-			return invalid("invalid-model")
+			return invalid(RuleInvalidModel)
 		}
 		seen[g] = true
 	}
