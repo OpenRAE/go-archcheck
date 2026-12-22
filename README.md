@@ -5,6 +5,11 @@ For example, you can let a service use a database adapter and keep the database 
 
 Define the layers, package owners and permitted dependencies in [one YAML model](architecture/model.yaml).
 When an import breaks a rule, Starchart reports the source location, the rule and a suggested fix.
+Use `starchart view` to explore linked context, container, layer and component views offline.
+
+The command can also write the same declarations as JSON.
+See [Generate a local report](docs/check-module.md#generate-a-local-report).
+
 In CI, you can also require a design record when a change alters the model structure.
 
 ## Try it

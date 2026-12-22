@@ -5,7 +5,7 @@ module: github.com/autarchy-ai/starchart
 system:
   id: starchart
   name: Starchart
-  description: Checks a Go module against its architecture model and its design records. Shows the packages and imports of one Go build.
+  description: Checks a Go module against its architecture model and its design records. Shows the declared architecture and the packages and imports of one Go build.
 
 people:
   - id: developer
@@ -38,12 +38,12 @@ containers:
   - id: checker
     name: starchart
     technology: Go
-    description: The starchart command.
+    description: The starchart command for checks, package inspection, reservations and local architecture reports.
 
 layers:
   - id: command
     directory: cmd/starchart
-    description: The starchart main package for checks, package inspection and design number reservations.
+    description: The starchart main package for checks, package inspection, design number reservations and local architecture reports.
     uses: [code, record, model, finding]
     external: []
   - id: code
@@ -93,7 +93,7 @@ layers:
 components:
   - id: command
     containers: [checker]
-    description: Reads the flags, prints findings and inspection reports, and reserves design numbers.
+    description: Reads the flags, prints findings and inspection reports, reserves design numbers and renders linked HTML or JSON from the model.
     packages: [github.com/autarchy-ai/starchart/cmd/starchart]
     depends_on: [code, record, model, finding]
   - id: code

@@ -30,8 +30,7 @@ Omit the pointer star. Use -type and -interface together without -tests.
 A gap identifies a limit of the evidence.
 ```
 
-General help adds the first line after the flag list.
-Seven spaces replace `usage: ` in general help.
+General help prints the same first line before the flag list.
 Ordinary error messages stay the same.
 
 A separate Go `flag.FlagSet` uses `ContinueOnError`, two Boolean flags and three string flags.

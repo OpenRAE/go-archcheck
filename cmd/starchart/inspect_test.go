@@ -41,7 +41,7 @@ func TestInspectUsage(t *testing.T) {
 
 func TestGeneralHelpInspection(t *testing.T) {
 	_, _, errOut := runCommand(t, []string{"-h"}, nil)
-	if !strings.HasSuffix(errOut, "       starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]\n") {
+	if !strings.Contains(errOut, inspectUsage+"\n") {
 		t.Fatalf("help = %q", errOut)
 	}
 }

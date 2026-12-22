@@ -3,6 +3,7 @@
 // All forms use the module root as the working directory.
 //
 //	starchart [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
+//	starchart view [-model path] [-format html|json]
 //	starchart reserve -repo owner/name -issue N [-designs dir]
 //	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector]
 //
@@ -12,6 +13,9 @@
 // structural change. The base design list has one file name per line, as
 // "git ls-tree --name-only" prints them. With -reservations, the checker
 // reads a local list of tags and checks each record's design number and issue.
+//
+// The view command writes declared architecture as offline HTML or versioned JSON
+// on stdout. It reads only the model and does not load Go code or design records.
 //
 // The reserve command uses GH_TOKEN to create a reservation tag in GitHub.
 // The token needs write access to the repository contents.
@@ -31,7 +35,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -77,6 +80,9 @@ type environment struct {
 // returns its exit status. A failed write to the output streams has no
 // recovery, so the exit status alone reports it.
 func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environment, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "view" {
+		return runView(ctx, args[1:], fsys, stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "inspect" {
 		return runInspect(ctx, args[1:], dir, stdout, stderr)
 	}
@@ -96,13 +102,16 @@ func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environ
 		return 1
 	}
 	for _, f := range findings {
-		_, _ = fmt.Fprintln(stderr, f)
+		_, _ = fmt.Fprintln(stderr, safeFinding(f))
 	}
 	if len(findings) > 0 {
 		_, _ = fmt.Fprintf(stderr, "starchart: %d %s\n", len(findings), plural(len(findings), "finding", "findings"))
 		return 1
 	}
-	_, _ = fmt.Fprintln(stdout, "starchart: no findings")
+	if err := writeComplete(stdout, []byte("starchart: no findings\n")); err != nil {
+		_, _ = fmt.Fprintf(stderr, "starchart: write output: %v\n", err)
+		return 1
+	}
 	return 0
 }
 
@@ -110,6 +119,13 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 	var opts options
 	flags := flag.NewFlagSet("starchart", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		_, _ = fmt.Fprintln(stderr, "usage: starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]")
+		_, _ = fmt.Fprintln(stderr, viewUsage)
+		_, _ = fmt.Fprintln(stderr, reserveUsage)
+		_, _ = fmt.Fprintln(stderr, inspectUsage)
+		flags.PrintDefaults()
+	}
 	flags.StringVar(&opts.model, "model", "architecture/model.yaml", "the path of the architecture model")
 	flags.StringVar(&opts.designs, "designs", "architecture/designs", "the directory of the design records")
 	flags.StringVar(&opts.baseModel, "base-model", "", "the path of the model at the base revision")
@@ -117,14 +133,13 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 	flags.StringVar(&opts.reservations, "reservations", "", "a file that lists the reservation tags of design numbers")
 	flags.BoolVar(&opts.code, "code", true, "check the Go packages of the module")
 	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			_, _ = fmt.Fprintln(stderr, "       "+strings.TrimPrefix(inspectUsage, "usage: "))
-		}
 		return options{}, false
 	}
 	if flags.NArg() != 0 || (opts.baseModel == "") != (opts.baseDesigns == "") {
 		_, _ = fmt.Fprintln(stderr, "usage: starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]")
-		_, _ = fmt.Fprintln(stderr, "       "+strings.TrimPrefix(reserveUsage, "usage: "))
+		_, _ = fmt.Fprintln(stderr, reserveUsage)
+		_, _ = fmt.Fprintln(stderr, viewUsage)
+		_, _ = fmt.Fprintln(stderr, inspectUsage)
 		return options{}, false
 	}
 	return opts, true
@@ -134,12 +149,9 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 // It checks the semantics of the model only when the model meets the schema,
 // and the code only when the model has no defect.
 func check(ctx context.Context, opts options, fsys fs.FS, dir string) ([]finding.Finding, error) {
-	m, findings, err := readModel(fsys, opts.model)
+	m, findings, err := validatedModel(fsys, opts.model)
 	if err != nil {
 		return nil, err
-	}
-	if m != nil {
-		findings = append(findings, model.Validate(m, opts.model)...)
 	}
 	recordFindings, err := checkRecords(fsys, opts)
 	if err != nil {
@@ -245,4 +257,22 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+// writeComplete delivers output once and detects writers that silently truncate it.
+func writeComplete(w io.Writer, data []byte) error {
+	n, err := w.Write(data)
+	if err == nil && n != len(data) {
+		return io.ErrShortWrite
+	}
+	return err
+}
+
+// validatedModel applies the complete schema and semantic boundary for both commands.
+func validatedModel(fsys fs.FS, name string) (*model.Model, []finding.Finding, error) {
+	m, findings, err := readModel(fsys, name)
+	if err == nil && m != nil {
+		findings = append(findings, model.Validate(m, name)...)
+	}
+	return m, finding.Sort(findings), err
 }
