@@ -256,6 +256,7 @@ func TestInspectErrors(t *testing.T) {
 				files["p.go"] = tc.source
 			}
 			dir := inspectFixture(t, files)
+			checkSemanticBoundary(t, dir, tc.want)
 			r, err := Inspect(t.Context(), dir, tc.tests)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
@@ -561,7 +562,7 @@ func TestInspectWorkspacePeer(t *testing.T) {
 		"selected/go.mod": "module example.com/m\n\ngo 1.27.0\n",
 		"selected/p.go":   "package m\nimport _ \"example.com/peer\"\n",
 		"peer/go.mod":     "module example.com/peer\n\ngo 1.27.0\n",
-		"peer/p.go":       "package peer\n",
+		"peer/p.go":       "package peer\ntype T struct{}\ntype I interface{}\n",
 	})
 	t.Setenv("GOWORK", filepath.Join(dir, "go.work"))
 	r, err := Inspect(t.Context(), filepath.Join(dir, "selected"), false)
@@ -574,6 +575,10 @@ func TestInspectWorkspacePeer(t *testing.T) {
 	imp := r.Packages[0].Files[0].Imports[0]
 	if imp.Kind != "dependency" || imp.Module == nil || *imp.Module != "example.com/peer" || imp.Replacement == nil || *imp.Replacement != "none" {
 		t.Fatalf("workspace owner = %+v", imp)
+	}
+	peer, peerErr := InspectImplements(t.Context(), filepath.Join(dir, "selected"), selected(t, "example.com/peer.T", false), selected(t, "example.com/peer.I", false))
+	if peerErr != nil || peer.Type.Site != nil || peer.Interface.Site != nil || peer.Value == nil || !*peer.Value {
+		t.Fatalf("workspace query=%+v %v", peer, peerErr)
 	}
 }
 

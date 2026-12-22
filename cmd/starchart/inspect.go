@@ -13,12 +13,19 @@ import (
 	"github.com/autarchy-ai/starchart/internal/code"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json] [-path FROM TO]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]"
 const inspectHelp = inspectUsage + "\n" +
-	"Show the packages and direct imports of one Go build in the current module.\n" +
-	"  -tests  Include separate test variants.\n" +
-	"  -json   Write JSON (inventory version 1 or path version 2).\n" +
-	"  -path   Show one shortest import path and its source sites.\n" +
+	"Inspect one Go build in the current module.\n" +
+	"With no query, show packages and direct imports.\n" +
+	"  -tests               Include separate test variants for inventory, -symbol or -path.\n" +
+	"  -json                Inventory and declaration/type queries write version 1; the path query writes version 2.\n" +
+	"  -symbol selector     Show a declaration and its uses in this module.\n" +
+	"  -type selector       Check the value and pointer against -interface.\n" +
+	"  -interface selector  Select the interface for -type.\n" +
+	"  -path                Show one shortest import path and its source sites.\n" +
+	"Use import/path.Name or, for -symbol only, import/path.Receiver.Method.\n" +
+	"Omit the pointer star. Use -type and -interface together without -tests.\n" +
+	"Use -path alone with two package selectors after all flags.\n" +
 	"Use a package path for production, also with -tests.\n" +
 	"For a test variant, use -tests and PATH:VARIANT:FORTEST.\n" +
 	"Use internal, external or recompiled for VARIANT.\n" +
@@ -26,22 +33,19 @@ const inspectHelp = inspectUsage + "\n" +
 	"FROM must be in the module.\n" +
 	"TO can also be a direct import of any package in the module, except C.\n" +
 	"The search stops at packages outside the inventory.\n" +
-	"A gap identifies data that the Go loader cannot supply.\n"
+	"A gap identifies a limit of the evidence.\n"
 
 var errInspectArguments = errors.New("invalid arguments")
 
 type inspectOptions struct {
-	tests, json, path bool
-	from, to          code.InspectionSelector
+	tests, json, path  bool
+	symbol, typ, iface code.Selector
+	from, to           code.InspectionSelector
 }
 
 func parseInspect(args []string) (inspectOptions, error) {
 	var opts inspectOptions
-	flags := flag.NewFlagSet("starchart inspect", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.BoolVar(&opts.tests, "tests", false, "")
-	flags.BoolVar(&opts.json, "json", false, "")
-	flags.BoolVar(&opts.path, "path", false, "")
+	flags := inspectFlags(&opts)
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return inspectOptions{}, flag.ErrHelp
@@ -51,21 +55,63 @@ func parseInspect(args []string) (inspectOptions, error) {
 	if !opts.path && flags.NArg() != 0 {
 		return inspectOptions{}, errInspectArguments
 	}
+	if err := validateInspectQueries(opts); err != nil {
+		return inspectOptions{}, err
+	}
 	if opts.path {
-		if flags.NArg() != 2 {
-			return inspectOptions{}, errInspectArguments
-		}
-		var err error
-		opts.from, err = parseInspectSelector(flags.Arg(0), opts.tests)
-		if err != nil {
-			return inspectOptions{}, err
-		}
-		opts.to, err = parseInspectSelector(flags.Arg(1), opts.tests)
-		if err != nil {
+		if err := parseInspectPath(flags.Args(), &opts); err != nil {
 			return inspectOptions{}, err
 		}
 	}
 	return opts, nil
+}
+
+func inspectFlags(opts *inspectOptions) *flag.FlagSet {
+	flags := flag.NewFlagSet("starchart inspect", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.BoolVar(&opts.tests, "tests", false, "")
+	flags.BoolVar(&opts.json, "json", false, "")
+	flags.Func("symbol", "", func(value string) error {
+		var err error
+		opts.symbol, err = code.ParseSelector(value, true)
+		return err
+	})
+	flags.Func("type", "", func(value string) error {
+		var err error
+		opts.typ, err = code.ParseSelector(value, false)
+		return err
+	})
+	flags.Func("interface", "", func(value string) error {
+		var err error
+		opts.iface, err = code.ParseSelector(value, false)
+		return err
+	})
+	flags.BoolVar(&opts.path, "path", false, "")
+	return flags
+}
+
+func validateInspectQueries(opts inspectOptions) error {
+	hasSymbol, hasType, hasInterface := opts.symbol != (code.Selector{}), opts.typ != (code.Selector{}), opts.iface != (code.Selector{})
+	if hasType != hasInterface || (hasType && (hasSymbol || opts.tests)) {
+		return errInspectArguments
+	}
+	if opts.path && (hasSymbol || hasType || hasInterface) {
+		return errInspectArguments
+	}
+	return nil
+}
+
+func parseInspectPath(args []string, opts *inspectOptions) error {
+	if len(args) != 2 {
+		return errInspectArguments
+	}
+	var err error
+	opts.from, err = parseInspectSelector(args[0], opts.tests)
+	if err != nil {
+		return err
+	}
+	opts.to, err = parseInspectSelector(args[1], opts.tests)
+	return err
 }
 
 func parseInspectSelector(value string, tests bool) (code.InspectionSelector, error) {
@@ -99,18 +145,11 @@ func runInspect(ctx context.Context, args []string, dir string, stdout, stderr i
 		}
 		return 2
 	}
-	if opts.path {
-		pathResult, pathErr := code.InspectPath(ctx, dir, opts.tests, opts.from, opts.to)
-		if pathErr != nil {
-			return inspectFailure(stderr, inspectionDiagnostic(pathErr))
-		}
-		return writeInspectionPath(ctx, pathResult, opts.json, stdout, stderr)
-	}
-	r, err := code.Inspect(ctx, dir, opts.tests)
+	render, err := inspectionRenderer(ctx, dir, opts)
 	if err != nil {
 		return inspectFailure(stderr, inspectionDiagnostic(err))
 	}
-	return writeInspection(ctx, r, opts.json, stdout, stderr)
+	return writeInspection(ctx, render, stdout, stderr)
 }
 
 func inspectionDiagnostic(err error) string {
@@ -121,6 +160,12 @@ func inspectionDiagnostic(err error) string {
 		return code.ErrInspectionRoot.Error()
 	case errors.Is(err, code.ErrInspectionIncomplete):
 		return code.ErrInspectionIncomplete.Error()
+	case errors.Is(err, code.ErrInspectionNoMatch):
+		return code.ErrInspectionNoMatch.Error()
+	case errors.Is(err, code.ErrInspectionAmbiguous):
+		return code.ErrInspectionAmbiguous.Error()
+	case errors.Is(err, code.ErrInspectionInterface):
+		return code.ErrInspectionInterface.Error()
 	case errors.Is(err, code.ErrInspectionSource):
 		return code.ErrInspectionSource.Error()
 	case errors.Is(err, code.ErrInspectionTarget):
@@ -143,15 +188,7 @@ func inspectFailure(stderr io.Writer, message string) int {
 	return 1
 }
 
-func writeInspection(ctx context.Context, r code.Inspection, jsonOutput bool, stdout, stderr io.Writer) int {
-	return writeInspectionReport(ctx, func(w io.Writer) error { return renderInspection(w, r, jsonOutput) }, stdout, stderr)
-}
-
-func writeInspectionPath(ctx context.Context, r code.InspectionPath, jsonOutput bool, stdout, stderr io.Writer) int {
-	return writeInspectionReport(ctx, func(w io.Writer) error { return renderInspectionPath(w, r, jsonOutput) }, stdout, stderr)
-}
-
-func writeInspectionReport(ctx context.Context, render func(io.Writer) error, stdout, stderr io.Writer) int {
+func writeInspection(ctx context.Context, render func(io.Writer) error, stdout, stderr io.Writer) int {
 	if ctx.Err() != nil {
 		return inspectFailure(stderr, "inspection canceled")
 	}

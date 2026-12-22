@@ -1,0 +1,89 @@
+# These queries need no model, token, reservation or revision input.
+env GOWORK=off
+env GOPROXY=off
+env GOTOOLCHAIN=local
+env GH_TOKEN=
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+exitcode 0 starchart inspect -json
+! stderr .
+cp stdout inventory.json
+exitcode 0 starchart inspect -symbol example.com/m.F
+! stderr .
+cmp stdout symbol.txt
+exitcode 0 starchart inspect -symbol=example.com/m.F -json
+! stderr .
+cmp stdout symbol.json
+cp stdout first.json
+exitcode 0 starchart inspect -json -symbol=example.com/m.F
+cmp stdout first.json
+exitcode 0 starchart inspect -type example.com/m.T -interface example.com/m.I
+! stderr .
+cmp stdout implements.txt
+exitcode 0 starchart inspect -interface=example.com/m.I -type=example.com/m.T -tests=false -json
+! stderr .
+cmp stdout implements.json
+exitcode 0 starchart inspect -symbol=example.com/m.C -json
+stdout '"references":\[\]'
+! stdout PRIVATE_CONSTANT_MARKER
+exitcode 0 starchart inspect -type=example.com/m.G -interface=example.com/m.I -json
+stdout '"value":null,"pointer":null'
+stdout '"types"'
+exitcode 0 starchart inspect -tests -symbol=example.com/m.F -json
+stdout '"variant":"internal"'
+stdout '"variant":"production"'
+! stdout 'PRIVATE_BODY_MARKER'
+! stdout 'example.com/m.test'
+exitcode 1 starchart inspect -symbol=example.com/m.Missing
+! stdout .
+stderr '^starchart inspect: no matching declaration in the active build$'
+exitcode 1 starchart inspect -type=example.com/m.T -interface=example.com/m.T
+! stdout .
+stderr '^starchart inspect: interface selector names no interface$'
+exitcode 2 starchart inspect -symbol=../private-marker.X
+! stdout .
+! stderr private-marker
+exitcode 2 starchart inspect -tests -type=example.com/m.T -interface=example.com/m.I
+! stdout .
+stderr '^starchart inspect: invalid arguments$'
+# A query does not change a later inventory.
+exitcode 0 starchart inspect -json
+cmp stdout inventory.json
+! stdout '"query"'
+! stderr .
+
+-- go.mod --
+module example.com/m
+
+go 1.27.0
+-- p.go --
+package m
+type T struct{}
+func (*T) M(){}
+type I interface{M()}
+func F(){}
+func Use(){ F(); _ = "PRIVATE_BODY_MARKER" }
+type G[A any] struct{}
+const C = "PRIVATE_CONSTANT_MARKER"
+-- p_test.go --
+package m
+func LocalUse(){ F() }
+-- symbol.txt --
+query "symbol" version="1"
+scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
+gaps ["goVersion","tags"]
+declaration {"path":"example.com/m","variant":"production","forTest":null} "func" null "F" {"file":"p.go","line":5,"column":6}
+  reference {"path":"example.com/m","variant":"production","forTest":null} {"file":"p.go","line":6,"column":13} "call" from={"kind":"func","receiver":null,"name":"Use","line":6,"column":6}
+-- symbol.json --
+{"version":"1","query":"symbol","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"results":[{"declaration":{"package":{"path":"example.com/m","variant":"production","forTest":null},"kind":"func","receiver":null,"name":"F","site":{"file":"p.go","line":5,"column":6}},"references":[{"package":{"path":"example.com/m","variant":"production","forTest":null},"site":{"file":"p.go","line":6,"column":13},"use":"call","from":{"kind":"func","receiver":null,"name":"Use","line":6,"column":6}}]}]}
+-- implements.txt --
+query "implements" version="1"
+scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
+gaps ["goVersion","tags"]
+type {"package":{"path":"example.com/m","variant":"production","forTest":null},"kind":"type","receiver":null,"name":"T","site":{"file":"p.go","line":2,"column":6}}
+interface {"package":{"path":"example.com/m","variant":"production","forTest":null},"kind":"type","receiver":null,"name":"I","site":{"file":"p.go","line":4,"column":6}}
+value false pointer true
+-- implements.json --
+{"version":"1","query":"implements","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"type":{"package":{"path":"example.com/m","variant":"production","forTest":null},"kind":"type","receiver":null,"name":"T","site":{"file":"p.go","line":2,"column":6}},"interface":{"package":{"path":"example.com/m","variant":"production","forTest":null},"kind":"type","receiver":null,"name":"I","site":{"file":"p.go","line":4,"column":6}},"value":false,"pointer":true}

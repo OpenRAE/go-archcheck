@@ -27,7 +27,7 @@ A successful check prints `starchart: no findings`.
 - [Look up the model, flags and exit codes](docs/model.md)
 - [Read the design decisions](docs/decisions/README.md)
 
-## Discover packages and imports
+## Inspect a Go build
 
 Run inspection from a Go module root before you create an architecture model.
 
@@ -43,8 +43,11 @@ The optional test variants stay separate.
 Use `-path FROM TO` to show one shortest directed import path with a source site for each step.
 The search stops at packages outside the module inventory.
 
-Inventory JSON uses version `"1"` and path JSON uses version `"2"`.
-Both reports include explicit gaps for unknown data.
+Inventory and declaration/type JSON use version `"1"`.
+Path JSON uses version `"2"`.
+All reports include explicit gaps for unknown data.
+
+Use [declaration and type queries](docs/check-module.md#trace-a-declaration) to find uses or check an interface.
 
 See [Inspect the current build](docs/check-module.md#inspect-the-current-build) for scope, exit statuses and safe operation.
 

@@ -1,6 +1,6 @@
 # General help includes both report commands.
 exitcode 2 starchart -h
-stderr 'starchart inspect \[-tests\] \[-json\] \[-path FROM TO\]'
+stderr 'starchart inspect \[-tests\] \[-json\] \[-symbol selector \| -type selector -interface selector \| -path FROM TO\]'
 stderr 'usage: starchart view'
 
 # A usage error prints the usage and fails.

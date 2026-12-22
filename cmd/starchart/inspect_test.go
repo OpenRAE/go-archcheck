@@ -13,7 +13,7 @@ import (
 	"github.com/autarchy-ai/starchart/internal/code"
 )
 
-const wantInspectHelp = "usage: starchart inspect [-tests] [-json] [-path FROM TO]\nShow the packages and direct imports of one Go build in the current module.\n  -tests  Include separate test variants.\n  -json   Write JSON (inventory version 1 or path version 2).\n  -path   Show one shortest import path and its source sites.\nUse a package path for production, also with -tests.\nFor a test variant, use -tests and PATH:VARIANT:FORTEST.\nUse internal, external or recompiled for VARIANT.\nUse the package path under test for FORTEST.\nFROM must be in the module.\nTO can also be a direct import of any package in the module, except C.\nThe search stops at packages outside the inventory.\nA gap identifies data that the Go loader cannot supply.\n"
+const wantInspectHelp = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]\nInspect one Go build in the current module.\nWith no query, show packages and direct imports.\n  -tests               Include separate test variants for inventory, -symbol or -path.\n  -json                Inventory and declaration/type queries write version 1; the path query writes version 2.\n  -symbol selector     Show a declaration and its uses in this module.\n  -type selector       Check the value and pointer against -interface.\n  -interface selector  Select the interface for -type.\n  -path                Show one shortest import path and its source sites.\nUse import/path.Name or, for -symbol only, import/path.Receiver.Method.\nOmit the pointer star. Use -type and -interface together without -tests.\nUse -path alone with two package selectors after all flags.\nUse a package path for production, also with -tests.\nFor a test variant, use -tests and PATH:VARIANT:FORTEST.\nUse internal, external or recompiled for VARIANT.\nUse the package path under test for FORTEST.\nFROM must be in the module.\nTO can also be a direct import of any package in the module, except C.\nThe search stops at packages outside the inventory.\nA gap identifies a limit of the evidence.\n"
 
 func TestInspectUsage(t *testing.T) {
 	for _, tc := range []struct {
@@ -41,7 +41,7 @@ func TestInspectUsage(t *testing.T) {
 
 func TestGeneralHelpInspection(t *testing.T) {
 	_, _, errOut := runCommand(t, []string{"-h"}, nil)
-	if !strings.Contains(errOut, "usage: starchart inspect [-tests] [-json] [-path FROM TO]\n") {
+	if !strings.Contains(errOut, "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]\n") {
 		t.Fatalf("help = %q", errOut)
 	}
 }
@@ -134,7 +134,7 @@ func TestInspectionOutputErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var out, errOut bytes.Buffer
-	if status := writeInspection(ctx, emptyInspection(), true, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: inspection canceled\n" {
+	if status := writeInspection(ctx, func(w io.Writer) error { return renderInspection(w, emptyInspection(), true) }, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: inspection canceled\n" {
 		t.Fatalf("cancel = %d, %q, %q", status, out.String(), errOut.String())
 	}
 }
@@ -187,7 +187,7 @@ func TestInspectCommand(t *testing.T) {
 }
 
 func FuzzParseInspect(f *testing.F) {
-	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "\xff", "-path example.com/m example.com/m/z", "-tests -path example.com/m:internal:example.com/m example.com/m", "-path ../m example.com/m", "-path example.com/... -overlay=x", "-tests -path m:external: m", "-path=false --", "-path m::n m", "-path m m:production:n"} {
+	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "-symbol=a/b.T.M -tests", "-type=a/b.T -interface=a/b.I -tests=false", "-symbol=", "-symbol=a/b.F -type=a/b.T", "\xff", "-path example.com/m example.com/m/z", "-tests -path example.com/m:internal:example.com/m example.com/m", "-path ../m example.com/m", "-path example.com/... -overlay=x", "-tests -path m:external: m", "-path=false --", "-path m::n m", "-path m m:production:n"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {
@@ -210,7 +210,7 @@ func checkInspectionOutputError(t *testing.T, format bool, writer io.Writer, lar
 		r.Scope.Module = strings.Repeat("m", 16000)
 	}
 	var errOut bytes.Buffer
-	status := writeInspection(t.Context(), r, format, writer, &errOut)
+	status := writeInspection(t.Context(), func(w io.Writer) error { return renderInspection(w, r, format) }, writer, &errOut)
 	if status != 1 || errOut.String() != "starchart inspect: cannot write report\n" {
 		t.Fatalf("write = %d, %q", status, errOut.String())
 	}
