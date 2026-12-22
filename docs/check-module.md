@@ -63,6 +63,38 @@ starchart -code=false
 
 See the [command reference](model.md#command) for other paths, base revision inputs, and exit statuses.
 
+## Generate a local report
+
+From the module root, write a report to a local file.
+After each command, check its exit status before you use the output file.
+A failed write or late cancellation can leave an incomplete file.
+
+```sh
+starchart view > architecture.html
+starchart view -model architecture/model.yaml -format json > architecture.json
+```
+
+Open `architecture.html` in an offline browser.
+Use Contents to select the system context, containers, layers or components.
+Use Tab and Shift+Tab to select links and Enter to follow them.
+
+Each relationship links its source and target.
+A container links to each member component.
+Each component links back to all its containers and its owner layer.
+
+Use the layer's component links to return to a component.
+Use Contents or the browser's Back and Forward actions to return to earlier views.
+
+The command reads and validates only the selected model.
+It needs no Go source, design records, token or network access.
+The report has no scripts or external resources.
+
+It shows declarations and import permissions. Observations are unavailable.
+
+Protect reports that contain private architecture information.
+
+See the [view reference](model.md#view-command) for formats and limits.
+
 ## Reserve a design number
 
 Use `starchart reserve` when a design record needs a number reserved in GitHub.

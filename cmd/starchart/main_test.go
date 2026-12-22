@@ -281,3 +281,12 @@ func TestRunCodeLoadError(t *testing.T) {
 		t.Errorf("run() = %d, %q, %q, want a module load error", status, out.String(), errOut.String())
 	}
 }
+
+func TestMainHelpIncludesView(t *testing.T) {
+	for _, args := range [][]string{{"-h"}, {"extra"}} {
+		status, out, stderr := runCommand(t, args, nil)
+		if status != 2 || out != "" || !strings.Contains(stderr, viewUsage) {
+			t.Fatalf("%v: %d %q %q", args, status, out, stderr)
+		}
+	}
+}

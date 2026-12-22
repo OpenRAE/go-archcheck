@@ -1,6 +1,7 @@
 # A usage error prints the usage and fails.
 exitcode 2 starchart extra
 stderr '^usage: starchart'
+stderr 'usage: starchart view'
 exitcode 2 starchart -base-model base.yaml
 stderr '^usage: starchart'
 exitcode 2 starchart -unknown

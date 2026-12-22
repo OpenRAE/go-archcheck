@@ -129,3 +129,21 @@ func hasMessage(findings []finding.Finding, part string) bool {
 	}
 	return false
 }
+
+func TestComponentLayer(t *testing.T) {
+	m := &Model{Module: "example.com/m", Layers: []Layer{{ID: "a", Directory: "a"}, {ID: "b", Directory: "b"}}}
+	for _, tc := range []struct {
+		packages []string
+		want     string
+		ok       bool
+	}{
+		{[]string{"example.com/m/a/...", "example.com/m/a/sub"}, "a", true},
+		{nil, "", false}, {[]string{"example.com/m/missing"}, "", false},
+		{[]string{"example.com/m/a", "example.com/m/b"}, "", false},
+	} {
+		got, ok := ComponentLayer(m, Component{Packages: tc.packages})
+		if got.ID != tc.want || ok != tc.ok {
+			t.Errorf("ComponentLayer(%v)=%q,%v", tc.packages, got.ID, ok)
+		}
+	}
+}

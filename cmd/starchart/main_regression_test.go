@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -120,3 +121,18 @@ func TestRegressionBaseNamesReadsWholeListing(t *testing.T) {
 		})
 	}
 }
+
+func TestRegressionCheckStdoutWriteFailure(t *testing.T) {
+	for _, w := range []io.Writer{failWriter{}, shortReportWriter{}} {
+		var stderr bytes.Buffer
+		fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(fixtureModel)}}
+		status := run(t.Context(), []string{"-code=false"}, fsys, ".", environment{}, w, &stderr)
+		if status != 1 || !strings.Contains(stderr.String(), "write") {
+			t.Errorf("status=%d stderr=%q; want output failure", status, stderr.String())
+		}
+	}
+}
+
+type shortReportWriter struct{}
+
+func (shortReportWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
