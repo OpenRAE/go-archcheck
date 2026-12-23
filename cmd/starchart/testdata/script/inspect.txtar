@@ -81,15 +81,17 @@ package "example.com/m/z" "z" "production" null
 -- inventory.json --
 {"version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"packages":[{"path":"example.com/m","name":"m","variant":"production","forTest":null,"files":[{"path":"p.go","imports":[{"path":"example.com/m/z","kind":"main","module":"example.com/m","replacement":"none","line":2,"column":10}]}]},{"path":"example.com/m/z","name":"z","variant":"production","forTest":null,"files":[{"path":"z/z.go","imports":[]}]}]}
 -- help.txt --
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -suggest [-model path]]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
-  -tests               Include separate test variants for inventory, -symbol or -path.
-  -json                Inventory and declaration/type queries write version 1; the path query writes version 2.
+  -tests               Include test variants for inventory, -symbol, -path or -suggest.
+  -json                Write JSON. Use version 2 for -path and version 1 for all other reports.
   -symbol selector     Show a declaration and its uses in this module.
   -type selector       Check the value and pointer against -interface.
   -interface selector  Select the interface for -type.
   -path                Show one shortest import path and its source sites.
+  -suggest             Show candidate layers and component owners.
+  -model path          Compare candidates with a local model for -suggest only.
 Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
 Omit the pointer star. Use -type and -interface together without -tests.
 Use -path alone with two package selectors after all flags.
@@ -100,6 +102,7 @@ Use the package path under test for FORTEST.
 FROM must be in the module.
 TO can also be a direct import of any package in the module, except C.
 The search stops at packages outside the inventory.
+Use -suggest without selectors. Give the model path relative to the module root.
 A gap identifies a limit of the evidence.
 -- load-error.txt --
 starchart inspect: check the Go build and its dependencies

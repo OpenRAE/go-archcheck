@@ -5,7 +5,7 @@
 //	starchart [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
 //	starchart view [-model path] [-format html|json]
 //	starchart reserve -repo owner/name -issue N [-designs dir]
-//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]
+//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -suggest [-model path]]
 //	starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...
 //
 // The command checks the model, design records, and Go packages. The
@@ -21,8 +21,8 @@
 // The reserve command uses GH_TOKEN to create a reservation tag in GitHub.
 // The token needs write access to the repository contents.
 //
-// The inspect command reports packages and direct imports of one Go build
-// without an architecture model.
+// The inspect command reports packages and direct imports of one Go build.
+// Only -suggest with -model reads an architecture model.
 // Use -symbol to select a declaration and its module uses. Use -type with
 // -interface to check value and pointer satisfaction.
 //
@@ -33,7 +33,11 @@
 // directed import path with a physical source site per step. Production uses
 // a package path; test variants use PATH:VARIANT:FORTEST with -tests.
 //
-// Inventory and declaration/type JSON have version 1; path JSON has version 2.
+// The -suggest flag groups packages into candidate layers and components. It
+// shows declared owners, ownership gaps and unresolved packages. It writes no
+// model and gives no permissions.
+//
+// Path JSON has version 2. All other inspection JSON has version 1.
 // External packages can terminate a path but cannot supply outgoing edges.
 //
 // The check exits with status 0 when it has no findings. It exits with

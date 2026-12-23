@@ -65,7 +65,7 @@ func (c *checker) checkOwners() {
 		return
 	}
 	for _, p := range c.graph.Packages {
-		if _, ok := c.owner(p.Path); !ok {
+		if _, ok := componentOf(c.model, p.Path); !ok {
 			c.add(finding.Finding{
 				Location: c.location,
 				Rule:     finding.Owner,
@@ -101,7 +101,7 @@ func (c *checker) checkPackage(p Package) {
 		}
 		return
 	}
-	owner, _ := c.owner(p.Path)
+	owner, _ := componentOf(c.model, p.Path)
 	support := c.testSupport(p.Path)
 	for _, f := range p.Files {
 		c.checkFile(layer, owner, support, f)
@@ -157,7 +157,7 @@ func (c *checker) checkInternal(layer model.Layer, owner *model.Component, suppo
 	if f.Test && c.testSupport(imp.Path) {
 		return
 	}
-	targetOwner, ok := c.owner(imp.Path)
+	targetOwner, ok := componentOf(c.model, imp.Path)
 	if owner == nil || !ok || targetOwner.ID == owner.ID || slices.Contains(owner.DependsOn, targetOwner.ID) {
 		return
 	}
@@ -212,10 +212,10 @@ func (c *checker) rules(layer model.Layer, owner *model.Component, test bool) []
 	return rules
 }
 
-// owner returns the component whose package patterns match pkg.
-func (c *checker) owner(pkg string) (*model.Component, bool) {
-	for i := range c.model.Components {
-		comp := &c.model.Components[i]
+// componentOf returns the component whose package patterns match pkg.
+func componentOf(m *model.Model, pkg string) (*model.Component, bool) {
+	for i := range m.Components {
+		comp := &m.Components[i]
 		if slices.ContainsFunc(comp.Packages, func(pattern string) bool { return model.MatchPattern(pattern, pkg) }) {
 			return comp, true
 		}

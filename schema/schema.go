@@ -66,6 +66,24 @@ func ValidateResolution(document any) ([]Violation, error) {
 	return validate(document, sch.Properties["imports"].Items2020.Properties["resolution"])
 }
 
+// ValidateLayerDirectory applies the constraint of layers[].directory to one value.
+func ValidateLayerDirectory(directory string) ([]Violation, error) {
+	sch, err := moduleCompiled()
+	if err != nil {
+		return nil, err
+	}
+	return validate(directory, sch.Properties["layers"].Items2020.Properties["directory"])
+}
+
+// ValidateComponentPackage applies the constraint of components[].packages[] to one value.
+func ValidateComponentPackage(pattern string) ([]Violation, error) {
+	sch, err := moduleCompiled()
+	if err != nil {
+		return nil, err
+	}
+	return validate(pattern, sch.Properties["components"].Items2020.Properties["packages"].Items2020)
+}
+
 // id is the identifier of the schema, as its $id states.
 const id = "https://github.com/autarchy-ai/starchart/schema/model.schema.json"
 

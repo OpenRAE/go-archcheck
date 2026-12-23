@@ -123,7 +123,7 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
 starchart view [-model path] [-format html|json]
 starchart reserve -repo owner/name -issue N [-designs dir]
-starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]
+starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -suggest [-model path]]
 ```
 
 All forms use the module root as the working directory.
@@ -134,7 +134,7 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `-model` | `architecture/model.yaml` | Current model file. |
+| `-model` | `architecture/model.yaml` | Current model file. `inspect` has no default. |
 | `-designs` | `architecture/designs` | Current design record directory. This flag applies to checks and reservations. |
 | `-base-model` | Empty | Model file from the base revision. Requires `-base-designs`. |
 | `-base-designs` | Empty | File with the base revision's record names, one for each line, as `git ls-tree --name-only` prints them. Requires `-base-model`. |
@@ -151,26 +151,41 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 
 ## Inspection
 
-`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]` reads one active build without an architecture model or design records.
+`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -suggest [-model path]]` reads one active build.
+Only `-suggest -model path` reads a model.
+Inspection reads no design records.
+
 It preserves the build environment and disables external package drivers.
 It does not combine files from other targets as the ordinary checker does.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-tests` | `false` | Include separate test variants. |
-| `-json` | `false` | Write compact JSON: inventory and declaration/type version `"1"`, or path version `"2"`. |
+| `-json` | `false` | Write compact JSON: inventory, declaration, type and ownership version `"1"`, or path version `"2"`. |
 | `-symbol` | Empty | Select a declaration and its uses in this module. |
 | `-type` | Empty | Select the type for an interface check. Requires `-interface`. |
 | `-interface` | Empty | Select the interface for `-type`. |
 | `-path` | `false` | Show one shortest directed import path with a source site for each step. Requires two selectors. |
+| `-suggest` | `false` | Show candidate layers and component owners. |
+| `-model path` | None | Use a validated model with `-suggest` only. |
 
-All three Boolean flags accept explicit values.
+All four Boolean flags accept explicit values.
 All flags accept any order, one or two hyphens, and repetition.
 The last value applies.
 
 `--` or the first operand ends flag processing.
 Without `-path`, no operands are valid.
 With `-path`, exactly two operands are required after the flags.
+
+The command accepts `-suggest` with `-tests`, `-json` and an optional `-model path` or `-model=path`.
+It rejects operands and combinations with an active `-path`, `-symbol`, `-type` or `-interface`.
+An explicit model requires a final true value for `-suggest`.
+
+Each model argument must be a nonempty relative path with forward slashes.
+Each segment must match `^[A-Za-z0-9_.-]+$` and must differ from `.` and `..`.
+The path cannot start with a hyphen.
+
+A syntax error in any occurrence gives status 2 before file access.
 
 The command rejects `-path` with `-symbol`, `-type` or `-interface` before the load.
 
@@ -249,6 +264,35 @@ An output error can leave part of a report, so consumers must check the exit sta
 
 See [safe operation](check-module.md#inspect-the-current-build) before inspecting an untrusted build.
 Inventory reports disclose package names, module paths and relative file names, so control access to them.
+
+### Ownership candidates
+
+`starchart inspect -suggest` shows candidate layers and component owners for the active build.
+It reads no default model.
+
+With `-model path`, the file must be a regular file below the module root.
+No segment can be a symbolic link.
+The command checks the schema, semantic rules and module path before the build.
+
+The report starts with `query` (`"suggest"`), `version` (`"1"`), `scope`, `gaps` and `model` (true for an explicit model).
+The following lists complete the report.
+
+| Field | Contents |
+| --- | --- |
+| `assignments` | Each observed package with its declared layer and component IDs |
+| `ownershipGaps` | Packages without a layer or component in the explicit model |
+| `candidates` | One directory, layer ID, exact package list and reason per group. A null ID indicates a new layer. |
+| `unresolved` | Root packages, invalid directories or paths, and conflicts with declared layers |
+| `packages` | The inventory with separate test variants and observed imports |
+
+A gap or unresolved package permits status 0.
+Invalid arguments give status 2 with `starchart inspect: invalid arguments` and help.
+
+A model error gives status 1 with `starchart inspect: check the architecture model`.
+A module mismatch gives status 1 with `starchart inspect: model module does not match go.mod`.
+The common inventory errors apply.
+
+See the [ownership report](../architecture/inspection.md#ownership-report-version-1) for grouping rules, reasons, field order and text output.
 
 ### Declaration and type queries
 

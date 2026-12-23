@@ -11,18 +11,21 @@ import (
 	"strings"
 
 	"github.com/autarchy-ai/starchart/internal/code"
+	"github.com/autarchy-ai/starchart/internal/model"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -suggest [-model path]]"
 const inspectHelp = inspectUsage + "\n" +
 	"Inspect one Go build in the current module.\n" +
 	"With no query, show packages and direct imports.\n" +
-	"  -tests               Include separate test variants for inventory, -symbol or -path.\n" +
-	"  -json                Inventory and declaration/type queries write version 1; the path query writes version 2.\n" +
+	"  -tests               Include test variants for inventory, -symbol, -path or -suggest.\n" +
+	"  -json                Write JSON. Use version 2 for -path and version 1 for all other reports.\n" +
 	"  -symbol selector     Show a declaration and its uses in this module.\n" +
 	"  -type selector       Check the value and pointer against -interface.\n" +
 	"  -interface selector  Select the interface for -type.\n" +
 	"  -path                Show one shortest import path and its source sites.\n" +
+	"  -suggest             Show candidate layers and component owners.\n" +
+	"  -model path          Compare candidates with a local model for -suggest only.\n" +
 	"Use import/path.Name or, for -symbol only, import/path.Receiver.Method.\n" +
 	"Omit the pointer star. Use -type and -interface together without -tests.\n" +
 	"Use -path alone with two package selectors after all flags.\n" +
@@ -33,12 +36,15 @@ const inspectHelp = inspectUsage + "\n" +
 	"FROM must be in the module.\n" +
 	"TO can also be a direct import of any package in the module, except C.\n" +
 	"The search stops at packages outside the inventory.\n" +
+	"Use -suggest without selectors. Give the model path relative to the module root.\n" +
 	"A gap identifies a limit of the evidence.\n"
 
 var errInspectArguments = errors.New("invalid arguments")
 
 type inspectOptions struct {
 	tests, json, path  bool
+	suggest            bool
+	model              string
 	symbol, typ, iface code.Selector
 	from, to           code.InspectionSelector
 }
@@ -87,6 +93,14 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 		return err
 	})
 	flags.BoolVar(&opts.path, "path", false, "")
+	flags.BoolVar(&opts.suggest, "suggest", false, "")
+	flags.Func("model", "", func(value string) error {
+		if strings.HasPrefix(value, "-") || !model.SafePath(value) {
+			return errInspectArguments
+		}
+		opts.model = value
+		return nil
+	})
 	return flags
 }
 
@@ -95,7 +109,10 @@ func validateInspectQueries(opts inspectOptions) error {
 	if hasType != hasInterface || (hasType && (hasSymbol || opts.tests)) {
 		return errInspectArguments
 	}
-	if opts.path && (hasSymbol || hasType || hasInterface) {
+	if (opts.path || opts.suggest) && (hasSymbol || hasType) {
+		return errInspectArguments
+	}
+	if opts.path && opts.suggest || opts.model != "" && !opts.suggest {
 		return errInspectArguments
 	}
 	return nil
@@ -170,6 +187,10 @@ func inspectionDiagnostic(err error) string {
 		return code.ErrInspectionSource.Error()
 	case errors.Is(err, code.ErrInspectionTarget):
 		return code.ErrInspectionTarget.Error()
+	case errors.Is(err, code.ErrInspectionModel):
+		return code.ErrInspectionModel.Error()
+	case errors.Is(err, errInspectModel):
+		return errInspectModel.Error()
 	default:
 		return code.ErrInspectionLoad.Error()
 	}
@@ -209,7 +230,11 @@ func renderInspection(w io.Writer, r code.Inspection, jsonOutput bool) error {
 	if err := renderInspectionHeader(w, r.Scope, r.Gaps); err != nil {
 		return err
 	}
-	for _, p := range r.Packages {
+	return renderInspectionPackages(w, r.Packages)
+}
+
+func renderInspectionPackages(w io.Writer, packages []code.InspectionPackage) error {
+	for _, p := range packages {
 		if err := renderInspectionPackage(w, p); err != nil {
 			return err
 		}

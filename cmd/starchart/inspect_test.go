@@ -13,7 +13,7 @@ import (
 	"github.com/autarchy-ai/starchart/internal/code"
 )
 
-const wantInspectHelp = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]\nInspect one Go build in the current module.\nWith no query, show packages and direct imports.\n  -tests               Include separate test variants for inventory, -symbol or -path.\n  -json                Inventory and declaration/type queries write version 1; the path query writes version 2.\n  -symbol selector     Show a declaration and its uses in this module.\n  -type selector       Check the value and pointer against -interface.\n  -interface selector  Select the interface for -type.\n  -path                Show one shortest import path and its source sites.\nUse import/path.Name or, for -symbol only, import/path.Receiver.Method.\nOmit the pointer star. Use -type and -interface together without -tests.\nUse -path alone with two package selectors after all flags.\nUse a package path for production, also with -tests.\nFor a test variant, use -tests and PATH:VARIANT:FORTEST.\nUse internal, external or recompiled for VARIANT.\nUse the package path under test for FORTEST.\nFROM must be in the module.\nTO can also be a direct import of any package in the module, except C.\nThe search stops at packages outside the inventory.\nA gap identifies a limit of the evidence.\n"
+const wantInspectHelp = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -suggest [-model path]]\nInspect one Go build in the current module.\nWith no query, show packages and direct imports.\n  -tests               Include test variants for inventory, -symbol, -path or -suggest.\n  -json                Write JSON. Use version 2 for -path and version 1 for all other reports.\n  -symbol selector     Show a declaration and its uses in this module.\n  -type selector       Check the value and pointer against -interface.\n  -interface selector  Select the interface for -type.\n  -path                Show one shortest import path and its source sites.\n  -suggest             Show candidate layers and component owners.\n  -model path          Compare candidates with a local model for -suggest only.\nUse import/path.Name or, for -symbol only, import/path.Receiver.Method.\nOmit the pointer star. Use -type and -interface together without -tests.\nUse -path alone with two package selectors after all flags.\nUse a package path for production, also with -tests.\nFor a test variant, use -tests and PATH:VARIANT:FORTEST.\nUse internal, external or recompiled for VARIANT.\nUse the package path under test for FORTEST.\nFROM must be in the module.\nTO can also be a direct import of any package in the module, except C.\nThe search stops at packages outside the inventory.\nUse -suggest without selectors. Give the model path relative to the module root.\nA gap identifies a limit of the evidence.\n"
 
 func TestInspectUsage(t *testing.T) {
 	for _, tc := range []struct {
@@ -41,7 +41,7 @@ func TestInspectUsage(t *testing.T) {
 
 func TestGeneralHelpInspection(t *testing.T) {
 	_, _, errOut := runCommand(t, []string{"-h"}, nil)
-	if !strings.Contains(errOut, "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]\n") {
+	if !strings.Contains(errOut, "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -suggest [-model path]]\n") {
 		t.Fatalf("help = %q", errOut)
 	}
 }
@@ -187,7 +187,7 @@ func TestInspectCommand(t *testing.T) {
 }
 
 func FuzzParseInspect(f *testing.F) {
-	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "-symbol=a/b.T.M -tests", "-type=a/b.T -interface=a/b.I -tests=false", "-symbol=", "-symbol=a/b.F -type=a/b.T", "\xff", "-path example.com/m example.com/m/z", "-tests -path example.com/m:internal:example.com/m example.com/m", "-path ../m example.com/m", "-path example.com/... -overlay=x", "-tests -path m:external: m", "-path=false --", "-path m::n m", "-path m m:production:n"} {
+	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "-symbol=a/b.T.M -tests", "-type=a/b.T -interface=a/b.I -tests=false", "-symbol=", "-symbol=a/b.F -type=a/b.T", "\xff", "-path example.com/m example.com/m/z", "-tests -path example.com/m:internal:example.com/m example.com/m", "-path ../m example.com/m", "-path example.com/... -overlay=x", "-tests -path m:external: m", "-path=false --", "-path m::n m", "-path m m:production:n", "-suggest -model architecture/model.yaml -tests -json", "-suggest -model ../m.yaml", "-suggest -model=-json", "-model m.yaml", "-suggest -path m m", "-suggest=false -model m.yaml"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {
