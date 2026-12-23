@@ -48,7 +48,7 @@ layers:
     external: []
   - id: code
     directory: internal/code
-    description: Loads Go packages for model checks and inspection of one build. Compares local import reports with system permissions.
+    description: Loads Go packages for model checks, for path and method rules in the active build, and for inspection of one build. Compares local import reports with system permissions.
     uses: [model, finding]
     external:
       - path: golang.org/x/tools/go/packages
@@ -66,7 +66,7 @@ layers:
         reason: Encodes model structures for the comparison of two models.
   - id: model
     directory: internal/model
-    description: Reads models and import reports and checks their semantic rules.
+    description: Reads models of each version and import reports and checks their semantic rules.
     uses: [schema, finding]
     external:
       - path: go.yaml.in/yaml/v3
@@ -75,7 +75,7 @@ layers:
         reason: Validates module and import paths.
   - id: schema
     directory: schema
-    description: Validates module models, system models and import reports against their JSON schemas.
+    description: Validates module models of versions 1 and 2, system models and import reports against their JSON schemas.
     uses: []
     external:
       - path: github.com/santhosh-tekuri/jsonschema/v6
@@ -98,7 +98,7 @@ components:
     depends_on: [code, record, model, finding]
   - id: code
     containers: [checker]
-    description: Loads Go packages for model checks. Gives inventory, declaration, type and shortest import path evidence for one build, and compares local import reports with system permissions.
+    description: Loads Go packages for model checks and applies path and method rules to the active build. Gives inventory, declaration, type and shortest import path evidence for one build, and compares local import reports with system permissions.
     packages: [github.com/autarchy-ai/starchart/internal/code]
     depends_on: [model, finding]
     modules: [golang.org/x/tools, golang.org/x/mod]
@@ -110,13 +110,13 @@ components:
     modules: [go.yaml.in/yaml/v3]
   - id: model
     containers: [checker]
-    description: Reads models and import reports and checks their semantic rules.
+    description: Reads models of each version and import reports and checks their semantic rules.
     packages: [github.com/autarchy-ai/starchart/internal/model]
     depends_on: [schema, finding]
     modules: [go.yaml.in/yaml/v3, golang.org/x/mod]
   - id: schema
     containers: [checker]
-    description: Validates module models, system models and import reports against their JSON schemas.
+    description: Validates module models of versions 1 and 2, system models and import reports against their JSON schemas.
     packages: [github.com/autarchy-ai/starchart/schema]
     depends_on: []
     modules: [github.com/santhosh-tekuri/jsonschema/v6, golang.org/x/text]

@@ -17,6 +17,7 @@ The [architecture design records](../../architecture/designs) explain changes to
 | [0008](0008-documentation-by-reader-need.md) | The documentation has a separate page for each reader need. |
 | [0009](0009-strict-dev-without-merge-queue.md) | Pull requests to `dev` merge with strict status checks and no merge queue. |
 | [0010](0010-sync-pull-requests-merge-commit.md) | Sync pull requests from `main` merge into `dev` with a merge commit. |
+| [0014](0014-architecture-policy.md) | Model version 2 forbids import paths and method uses in the active build. See the [detailed design](../../architecture/architecture-policy.md). |
 | [0016](0016-system-boundaries.md) | Separate system models compare local import reports and preserve local authority. See the [detailed design](../../architecture/system-boundaries.md). |
 | [0019](0019-starchart.md) | The project and command use the name Starchart. See the [model changes](../../architecture/designs/0006-starchart.md). |
 
@@ -32,4 +33,4 @@ The records below apply to that module.
 
 | Path | Implementation files | Records |
 | --- | --- | --- |
-| `.` | [`architecture/model.yaml`](../../architecture/model.yaml), [`Makefile`](../../Makefile), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`scripts/check_config.py`](../../scripts/check_config.py), [`cmd/starchart/reserve.go`](../../cmd/starchart/reserve.go), [`cmd/starchart/system.go`](../../cmd/starchart/system.go), [`schema/system.schema.json`](../../schema/system.schema.json), [`schema/import-report.schema.json`](../../schema/import-report.schema.json) | 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0016, 0019 |
+| `.` | [`architecture/model.yaml`](../../architecture/model.yaml), [`Makefile`](../../Makefile), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`scripts/check_config.py`](../../scripts/check_config.py), [`cmd/starchart/reserve.go`](../../cmd/starchart/reserve.go), [`cmd/starchart/system.go`](../../cmd/starchart/system.go), [`internal/code/policy.go`](../../internal/code/policy.go), [`schema/model-v2.schema.json`](../../schema/model-v2.schema.json), [`schema/system.schema.json`](../../schema/system.schema.json), [`schema/import-report.schema.json`](../../schema/import-report.schema.json) | 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0014, 0016, 0019 |

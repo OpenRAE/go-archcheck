@@ -1,15 +1,17 @@
-# Architecture model, version 1
+# Architecture model, versions 1 and 2
 
 The model describes one Go module. The default model is `architecture/model.yaml`.
 
-The [JSON schema](../schema/model.schema.json) defines the format. The checker also applies the semantic rules on this page.
+The `version` field selects the JSON schema that defines the format: [version 1](../schema/model.schema.json) or [version 2](../schema/model-v2.schema.json).
+
+Version 2 has all the version 1 fields and two more prohibitions for rules. The checker also applies the semantic rules on this page.
 For steps to create a model, see the [task guide](check-module.md#set-up-the-model).
 
 ## Contents
 
 | Element | Content |
 | --- | --- |
-| `version` | The model format version. The value is `1`. |
+| `version` | The model format version. The value is the integer `1` or `2`. |
 | `module` | The Go module path. |
 | `system`, `people`, `external_systems` | The C4 context. Each element has an `id`, a `name`, and a `description`. |
 | `relationships` | Connections between elements and containers. Each has `from`, `to`, `description`, and optional `technology` fields. |
@@ -18,7 +20,40 @@ For steps to create a model, see the [task guide](check-module.md#set-up-the-mod
 | `components` | Package owners. Each has an `id`, a `description`, a list of `containers`, and a list of `packages`. The optional `depends_on` and `modules` lists permit dependencies on other components and external modules. |
 | `test_modules` | External modules that test files can import. |
 | `test_support` | Optional list of test support package patterns. Examples include shared fakes and conformance suites. |
-| `rules` | Rules for imports and symbols. Each rule has an `id`, a `description`, a `scope`, and a `fix` message. The `scope` selects `layers` and has a `test_files` flag. Each rule has `forbid_imports`, `forbid_symbols`, or both. The optional `except_components` list excludes components from the rule. |
+| `rules` | Rules for imports, symbols, import paths, and methods. Each rule has an `id`, a `description`, a `scope`, and a `fix` message. The `scope` selects `layers` and has a `test_files` flag. Each rule has one or more [prohibitions](#prohibitions). The optional `except_components` list excludes components from the rule. |
+
+## Prohibitions
+
+Each prohibition is a list with one or more different entries.
+
+| Field | Version | Entry | Finding |
+| --- | --- | --- | --- |
+| `forbid_imports` | 1 and 2 | Import pattern | A direct import that matches the pattern. |
+| `forbid_symbols` | 1 and 2 | Builtin function or `importpath.Name` | A use of the symbol. |
+| `forbid_reachable` | 2 | Package pattern in this module | An import path from a package in the scope to a package that matches the pattern. |
+| `forbid_methods` | 2 | `package`, `receiver` and `method` | A use of the method. |
+
+This version 2 rule has the two new prohibitions.
+
+```yaml
+- id: service-storage
+  description: The service must use the public API.
+  scope:
+    layers: [service]
+    test_files: false
+  forbid_reachable: [example.com/m/internal/store/...]
+  forbid_methods:
+    - package: example.com/m/api
+      receiver: Client
+      method: Delete
+  fix: Use the public read operation.
+```
+
+In a method entry, `package` is the exact import path of the package that declares the type.
+The package can be in this module, in a dependency or in the standard library.
+
+The `receiver` is the name of the type, without a pointer star or type arguments.
+The `method` is an exported name.
 
 ## Matching
 
@@ -26,6 +61,9 @@ For steps to create a model, see the [task guide](check-module.md#set-up-the-mod
 - An external pattern stops at a module boundary. Each nested module or `/vN` version needs its own external entry.
 - A path match ends at a path segment boundary. The path `k8s.io/apiserver` is outside `k8s.io/api/...`.
 - A forbidden symbol matches an exact name. The code check reads uses of builtin functions and package-level functions and variables from other packages. It names a function of the `unsafe` package by its qualified name, for example `unsafe.Sizeof`.
+- A forbidden method matches one declaration. A method with the same name on a different type does not match.
+- A use of a promoted method matches the type that declares the method. A type alias or a type that only embeds the method matches nothing.
+- An interface method matches uses through that interface. It does not match the methods that implement it.
 
 ## Model checks
 
@@ -40,6 +78,8 @@ It checks the rules below when the model meets the schema.
 - All package patterns for a component must belong to one layer. Component package patterns cannot overlap.
 - A component in an isolated layer cannot depend on another component in the same layer.
 - A forbidden symbol must name a builtin function or use `importpath.Name` with an exported `Name`.
+- A `forbid_reachable` pattern must name paths in the module. Only a final `/...` can contain `...`.
+- A forbidden method must have a valid import path without `...`, a Go type name and an exported method name.
 
 ## Code checks
 
@@ -77,6 +117,51 @@ If all files of a package are excluded, the checker still checks the other packa
 It reports the excluded files as `unread-path` findings.
 Syntax, type and import errors still stop the load.
 
+### Path and method checks
+
+The checker uses only the active build for `forbid_reachable` and `forbid_methods`.
+The Go environment selects this build. The checker does not add files from other ports.
+
+A model without these prohibitions needs no additional load.
+
+The rule scope and the exceptions apply to the file with the first import or the method use.
+
+The path can then go through any package in the module. It stops at packages of other modules.
+
+With `test_files: false`, a path contains only production code.
+A test support package can end such a path, but it cannot continue one.
+
+With `test_files: true`, the checker also examines each test variant separately.
+
+An external test package has the layer and the component of the package that it tests.
+
+For each source and target, the finding shows one shortest path.
+For equal lengths, the first path in package, file, line and column order applies.
+
+Each step gives the import site. A method finding gives the site of the call, method value or method expression.
+
+Sites have the form `file:line:column`, with byte columns that start at one.
+
+```text
+service/s.go:3: service-storage: path example.com/m/service -> example.com/m/api at service/s.go:3:8 -> example.com/m/internal/store at api/a.go:3:10 breaks the rule: The service must use the public API.
+	fix: Use the public read operation.
+service/s.go:7: service-storage: use of example.com/m/api.Client.Delete at service/s.go:7:4 breaks the rule: The service must use the public API.
+	fix: Use the public read operation.
+```
+
+A package or method that the complete build does not contain gives no finding.
+A call through a stored function value does not give a second finding.
+
+The checker does not predict which method an interface call runs.
+
+An error stops the check with status `1` and no findings.
+
+| Diagnostic after `starchart: ` | Correction |
+| --- | --- |
+| `check go.mod in the current directory` | Run the command from the module root and correct `go.mod`. |
+| `check the Go build and its dependencies` | Correct the build for the active target. |
+| `incomplete package inventory` | Make the evidence complete. For example, a method rule cannot check a file that uses cgo. Exclude the component of that file, or set `CGO_ENABLED=0` if the file is not necessary. |
+
 ## Design records
 
 Design records are Markdown files. The default directory is `architecture/designs`.
@@ -91,6 +176,8 @@ The `issue` integer must be positive. The `title` must contain text.
 
 With `-base-model` and `-base-designs`, the checker reports a structural change with no new design record file name.
 The structural comparison ignores formatting, names, descriptions, technologies, reasons, and fix messages.
+It includes the model version and the ID, scope, exceptions and prohibitions of each rule.
+
 See [Reserve a design number](check-module.md#reserve-a-design-number) for the steps to get a number for a record.
 
 ## Design-number reservations
@@ -139,7 +226,7 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 | `-base-model` | Empty | Model file from the base revision. Requires `-base-designs`. |
 | `-base-designs` | Empty | File with the base revision's record names, one for each line, as `git ls-tree --name-only` prints them. Requires `-base-model`. |
 | `-reservations` | Empty | Local file of reservation tags. |
-| `-code` | `true` | When `false`, checks the model and design records and skips Go package loading and code checks. |
+| `-code` | `true` | When `false`, checks the model and design records and skips Go package loading and code checks. The path and method rules of version 2 use only the active build. |
 | `-repo` | Required for `reserve` | GitHub repository in `owner/name` form. |
 | `-issue` | Required for `reserve` | Positive issue number for the reservation. |
 

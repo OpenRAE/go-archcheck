@@ -51,7 +51,7 @@ func TestValidateValid(t *testing.T) {
 
 func TestValidateViolations(t *testing.T) {
 	doc := validDocument()
-	doc["version"] = 2
+	doc["version"] = 3
 	doc["extra"] = true
 	doc["layers"] = []any{
 		map[string]any{"id": "Core", "directory": "internal/core", "description": "Rules.", "uses": []any{}, "external": []any{}},
@@ -87,6 +87,147 @@ func TestValidateMissingAndUnknown(t *testing.T) {
 			t.Errorf("violation messages = %q, want one that contains %q", joined, want)
 		}
 	}
+}
+
+// versionTwoDocument returns a version 2 model with each prohibition.
+func versionTwoDocument() (doc, rule map[string]any) {
+	doc = validDocument()
+	doc["version"] = 2
+	rule = map[string]any{
+		"id":               "no-store",
+		"description":      "No store.",
+		"scope":            map[string]any{"layers": []any{"core"}, "test_files": false},
+		"forbid_reachable": []any{"example.com/shop/internal/store/..."},
+		"forbid_methods":   []any{map[string]any{"package": "example.com/api", "receiver": "Client", "method": "Delete"}},
+		"fix":              "Use the public operation.",
+	}
+	doc["rules"] = []any{rule}
+	return doc, rule
+}
+
+func TestValidateModelVersions(t *testing.T) {
+	two, _ := versionTwoDocument()
+	for _, doc := range []any{validDocument(), two} {
+		if violations, err := Validate(doc); err != nil || len(violations) != 0 {
+			t.Errorf("Validate(%v) = %v, %v, want no violations", doc, violations, err)
+		}
+	}
+	for _, version := range []any{nil, 0, 3, "1", "2", 2.5, true, []any{2}} {
+		doc := validDocument()
+		doc["version"] = version
+		violations, err := Validate(doc)
+		want := []Violation{{Location: "/version", Message: "value must be the integer 1 or 2"}}
+		if diff := cmp.Diff(want, violations); err != nil || diff != "" {
+			t.Errorf("Validate() of version %v: error = %v, violations (-want +got):\n%s", version, err, diff)
+		}
+	}
+	for _, doc := range []any{nil, "version: 2", []any{}, map[string]any{}} {
+		if violations, err := Validate(doc); err != nil || len(violations) == 0 {
+			t.Errorf("Validate(%v) = %v, %v, want violations", doc, violations, err)
+		}
+	}
+}
+
+func TestValidateVersionTwoRules(t *testing.T) {
+	const reachable, methods = "forbid_reachable", "forbid_methods"
+	method := map[string]any{"package": "example.com/api", "receiver": "Client", "method": "Delete"}
+	for name, tc := range map[string]struct {
+		change   func(rule map[string]any)
+		location string
+	}{
+		"one new prohibition":   {func(r map[string]any) { delete(r, methods) }, ""},
+		"other new prohibition": {func(r map[string]any) { delete(r, reachable) }, ""},
+		"old prohibitions":      {func(r map[string]any) { r["forbid_symbols"], r["forbid_imports"] = []any{"panic"}, []any{"os"} }, ""},
+		"no prohibition":        {func(r map[string]any) { delete(r, reachable); delete(r, methods) }, "/rules/0"},
+		"unknown field":         {func(r map[string]any) { r["forbid_calls"] = []any{"x"} }, "/rules/0"},
+		"no pattern":            {func(r map[string]any) { r[reachable] = []any{} }, "/rules/0/forbid_reachable"},
+		"pattern twice":         {func(r map[string]any) { r[reachable] = []any{"a.b/c", "a.b/c"} }, "/rules/0/forbid_reachable"},
+		"pattern type":          {func(r map[string]any) { r[reachable] = []any{1} }, "/rules/0/forbid_reachable/0"},
+		"pattern space":         {func(r map[string]any) { r[reachable] = []any{"a b"} }, "/rules/0/forbid_reachable/0"},
+		"no method":             {func(r map[string]any) { r[methods] = []any{} }, "/rules/0/forbid_methods"},
+		"method twice":          {func(r map[string]any) { r[methods] = []any{method, method} }, "/rules/0/forbid_methods"},
+		"method text":           {func(r map[string]any) { r[methods] = []any{"example.com/api.Client.Delete"} }, "/rules/0/forbid_methods/0"},
+		"method part missing":   {func(r map[string]any) { r[methods] = []any{map[string]any{"package": "a.b/c", "method": "M"}} }, "/rules/0/forbid_methods/0"},
+		"method part empty": {func(r map[string]any) {
+			r[methods] = []any{map[string]any{"package": "a.b/c", "receiver": "", "method": "M"}}
+		}, "/rules/0/forbid_methods/0/receiver"},
+		"method part unknown": {func(r map[string]any) {
+			r[methods] = []any{map[string]any{"package": "a.b/c", "receiver": "T", "method": "M", "pointer": true}}
+		}, "/rules/0/forbid_methods/0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc, rule := versionTwoDocument()
+			tc.change(rule)
+			violations, err := Validate(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(violations) == 0) != (tc.location == "") {
+				t.Fatalf("Validate() = %v, want a violation at %q", violations, tc.location)
+			}
+			for _, v := range violations {
+				if v.Location != tc.location {
+					t.Errorf("violation = %+v, want it at %q", v, tc.location)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateVersionOneRejectsVersionTwoFields(t *testing.T) {
+	for _, field := range []string{"forbid_reachable", "forbid_methods"} {
+		doc, rule := versionTwoDocument()
+		doc["version"] = 1
+		one := map[string]any{"id": rule["id"], "description": rule["description"], "scope": rule["scope"], "fix": rule["fix"], "forbid_symbols": []any{"panic"}, field: rule[field]}
+		doc["rules"] = []any{one}
+		violations, err := Validate(doc)
+		if err != nil || len(violations) != 1 || violations[0].Location != "/rules/0" || !strings.Contains(violations[0].Message, field) {
+			t.Errorf("Validate() of version 1 with %s = %v, %v, want one violation that names the field", field, violations, err)
+		}
+	}
+}
+
+// TestModelSchemasDifferOnlyInVersionTwoParts keeps the two independent
+// schema files the same outside the parts that version 2 adds.
+func TestModelSchemasDifferOnlyInVersionTwoParts(t *testing.T) {
+	var one, two map[string]any
+	for data, target := range map[*[]byte]*map[string]any{&modelSchema: &one, &modelV2Schema: &two} {
+		if err := json.Unmarshal(*data, target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rule := schemaObject(t, two, "properties", "rules", "items")
+	fields := schemaObject(t, rule, "properties")
+	delete(fields, "forbid_reachable")
+	delete(fields, "forbid_methods")
+	alternatives, ok := rule["anyOf"].([]any)
+	if !ok || len(alternatives) != 4 {
+		t.Fatalf("anyOf = %v, want four alternatives", rule["anyOf"])
+	}
+	rule["anyOf"] = alternatives[:2]
+	schemaObject(t, two, "properties", "version")["const"] = 1.0
+	for _, key := range []string{"$id", "title", "description"} {
+		if one[key] == two[key] {
+			t.Errorf("%s = %v in both schemas, want different values", key, one[key])
+		}
+		delete(one, key)
+		delete(two, key)
+	}
+	if diff := cmp.Diff(one, two); diff != "" {
+		t.Errorf("the schemas differ outside the version 2 parts (-one +two):\n%s", diff)
+	}
+}
+
+func schemaObject(t *testing.T, object map[string]any, keys ...string) map[string]any {
+	t.Helper()
+	for _, key := range keys {
+		next, ok := object[key].(map[string]any)
+		if !ok {
+			t.Fatalf("the schema has no object %q", key)
+		}
+		object = next
+	}
+	return object
 }
 
 func TestValidateNotJSON(t *testing.T) {

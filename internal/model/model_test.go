@@ -121,7 +121,7 @@ func TestParseSchema(t *testing.T) {
 		location string
 	}{
 		{"unknown field", "version: 1\n", "version: 1\nunknown: true\n", `""`},
-		{"version", "version: 1", "version: 2", `"/version"`},
+		{"version", "version: 1", "version: 3", `"/version"`},
 		{"version type", "version: 1", "version: one", `"/version"`},
 		{"module pattern", "module: example.com/shop", "module: Example.com/Shop!", `"/module"`},
 		{"system text", "  name: Shop\n", "  name: \"\"\n", `"/system/name"`},
@@ -163,7 +163,7 @@ func TestParseSchema(t *testing.T) {
 }
 
 func TestParseSchemaFindingFields(t *testing.T) {
-	_, findings, err := Parse([]byte(strings.Replace(validYAML, "version: 1", "version: 2", 1)), "arch/model.yaml")
+	_, findings, err := Parse([]byte(strings.Replace(validYAML, "version: 1", "version: 3", 1)), "arch/model.yaml")
 	if err != nil || len(findings) != 1 {
 		t.Fatalf("Parse() = %v, %v, want one finding", findings, err)
 	}
@@ -281,5 +281,64 @@ func TestModuleAndSystemVersionsRemainSeparate(t *testing.T) {
 	m, findings, err := Parse([]byte(`version: "1"`), "model.yaml")
 	if err != nil || m != nil || len(findings) == 0 {
 		t.Fatalf("module schema accepted system document version: %v %v %v", m, findings, err)
+	}
+}
+
+// versionTwoYAML returns validYAML with each version 2 prohibition.
+func versionTwoYAML() string {
+	return strings.Replace(strings.Replace(validYAML, "version: 1", "version: 2", 1),
+		"    fix: Use an adapter job.\n", `    forbid_reachable: [example.com/shop/internal/adapter/...]
+    forbid_methods:
+      - package: net/http
+        receiver: Client
+        method: Do
+    except_components: [cart]
+    fix: Use an adapter job.
+`, 1)
+}
+
+func TestParseVersionTwo(t *testing.T) {
+	m := mustParse(t, versionTwoYAML())
+	if diff := cmp.Diff([]string{"example.com/shop/internal/adapter/..."}, m.Rules[0].ForbidReachable); diff != "" {
+		t.Errorf("ForbidReachable (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]Method{{Package: "net/http", Receiver: "Client", Name: "Do"}}, m.Rules[0].ForbidMethods); diff != "" {
+		t.Errorf("ForbidMethods (-want +got):\n%s", diff)
+	}
+	if got := Validate(m, "model.yaml"); len(got) != 0 {
+		t.Errorf("Validate() = %v, want no findings", got)
+	}
+}
+
+func TestStructureVersionTwoRules(t *testing.T) {
+	base := mustParse(t, versionTwoYAML()).Structure()
+	for _, tc := range []struct {
+		name, old, new string
+		same           bool
+	}{
+		{"version", "version: 2", "version: 1", false},
+		{"rule id", "id: no-exec", "id: no-run", false},
+		{"scope layers", "layers: [core, adapter]", "layers: [core]", false},
+		{"scope tests", "test_files: false", "test_files: true", false},
+		{"exception", "    except_components: [cart]\n", "", false},
+		{"reachable", "adapter/...]", "adapter]", false},
+		{"method package", "package: net/http", "package: net/rpc", false},
+		{"method receiver", "receiver: Client", "receiver: Server", false},
+		{"method name", "method: Do", "method: Get", false},
+		{"rule text", "description: No processes.", "description: None.", true},
+		{"fix", "fix: Use an adapter job.", "fix: Use a job.", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !strings.Contains(versionTwoYAML(), tc.old) {
+				t.Fatalf("versionTwoYAML does not contain %q", tc.old)
+			}
+			var m Model
+			if err := DecodeYAML([]byte(strings.Replace(versionTwoYAML(), tc.old, tc.new, 1)), &m); err != nil {
+				t.Fatal(err)
+			}
+			if got := cmp.Equal(base, m.Structure()); got != tc.same {
+				t.Errorf("same structure = %t, want %t", got, tc.same)
+			}
+		})
 	}
 }

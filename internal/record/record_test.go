@@ -111,6 +111,42 @@ func TestCheckChange(t *testing.T) {
 	}
 }
 
+// TestCheckChangeVersionTwoRules checks that a version upgrade and each new
+// prohibition need a record, and that a text change does not.
+func TestCheckChangeVersionTwoRules(t *testing.T) {
+	rule := model.Rule{ID: "no-store", ForbidReachable: []string{"example.com/m/store"}, ForbidMethods: []model.Method{{Package: "example.com/m/api", Receiver: "Client", Name: "Delete"}}}
+	modelOf := func(version int, change func(*model.Rule)) *model.Model {
+		r := rule
+		change(&r)
+		return &model.Model{Version: version, Module: "example.com/m", Rules: []model.Rule{r}}
+	}
+	base := modelOf(2, func(*model.Rule) {})
+	for name, tc := range map[string]struct {
+		head *model.Model
+		want int
+	}{
+		"text":      {modelOf(2, func(r *model.Rule) { r.Description, r.Fix = "Text.", "Fix." }), 0},
+		"version":   {modelOf(1, func(*model.Rule) {}), 1},
+		"reachable": {modelOf(2, func(r *model.Rule) { r.ForbidReachable = nil }), 1},
+		"method": {modelOf(2, func(r *model.Rule) {
+			r.ForbidMethods = []model.Method{{Package: "example.com/m/api", Receiver: "Other", Name: "Delete"}}
+		}), 1},
+		"scope":     {modelOf(2, func(r *model.Rule) { r.Scope.TestFiles = true }), 1},
+		"exception": {modelOf(2, func(r *model.Rule) { r.ExceptComponents = []string{"app"} }), 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := CheckChange(base, tc.head, []string{"0001-a.md"}, []string{"0001-a.md"}, "model.yaml")
+			if err != nil || len(got) != tc.want {
+				t.Errorf("CheckChange() = %v, %v, want %d findings", got, err, tc.want)
+			}
+			got, err = CheckChange(base, tc.head, []string{"0001-a.md"}, []string{"0001-a.md", "0002-b.md"}, "model.yaml")
+			if err != nil || len(got) != 0 {
+				t.Errorf("CheckChange() with a new record = %v, %v, want no findings", got, err)
+			}
+		})
+	}
+}
+
 func hasFinding(findings []finding.Finding, location, message string) bool {
 	for _, f := range findings {
 		if f.Location == location && f.Rule == finding.Record && strings.Contains(f.Message, message) {

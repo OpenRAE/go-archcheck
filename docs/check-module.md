@@ -193,6 +193,35 @@ starchart -code=false
 
 See the [command reference](model.md#command) for other paths, base revision inputs, and exit statuses.
 
+## Forbid paths and methods
+
+Model version 2 can forbid an indirect import path or the use of one method.
+
+### Change the model to version 2
+
+1. Set `version: 2` in the model. The other version 1 fields stay valid.
+2. Add `forbid_reachable` or `forbid_methods` to a rule. See the [prohibitions](model.md#prohibitions) for the fields.
+3. Add a [design record](#reserve-a-design-number) that gives the reasons for the change.
+4. Run `starchart`.
+
+With `-base-model` and `-base-designs`, the change of `version` alone needs a new design record.
+Each later change of a prohibition, scope or exception also needs one.
+
+An older Starchart release rejects a version 2 model. Update the command in CI before you change the model.
+
+### Check each target
+
+The path and method rules examine only the build that the Go environment selects.
+In CI, run the check for each operating system, architecture and set of build tags that you must protect.
+
+```sh
+GOOS=linux GOARCH=amd64 starchart
+GOOS=windows GOARCH=amd64 starchart
+GOFLAGS=-tags=integration starchart
+```
+
+A check that passes for one target does not prove the rules for a different target.
+
 ## Generate a local report
 
 From the module root, write a report to a local file.

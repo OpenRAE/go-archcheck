@@ -7,6 +7,14 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
+// Package variants that decide which rules apply to a package.
+const (
+	// productionVariant marks a package that no test recompiles.
+	productionVariant = "production"
+	// externalVariant marks an external test package.
+	externalVariant = "external"
+)
+
 // Associations are captured before inventory sorting can reorder occurrences.
 type inspectionOccurrence struct {
 	source, target *packages.Package
@@ -28,7 +36,7 @@ type inspectionPathGraph struct {
 }
 
 func inspectionIdentity(p *packages.Package, companions map[string]bool) (InspectionSelector, error) {
-	identity := InspectionSelector{Path: p.PkgPath, Variant: "production", ForTest: p.ForTest}
+	identity := InspectionSelector{Path: p.PkgPath, Variant: productionVariant, ForTest: p.ForTest}
 	if !inspectionPath(p.PkgPath) || p.ForTest != "" && !inspectionPath(p.ForTest) {
 		return InspectionSelector{}, ErrInspectionIncomplete
 	}
@@ -40,7 +48,7 @@ func inspectionIdentity(p *packages.Package, companions map[string]bool) (Inspec
 		identity.Variant = "internal"
 	}
 	if p.PkgPath == p.ForTest+"_test" && externalTestFiles(p) && companions[p.ForTest+"\x00"+p.Dir] {
-		identity.Variant = "external"
+		identity.Variant = externalVariant
 	}
 	return identity, nil
 }
