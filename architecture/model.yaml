@@ -5,12 +5,12 @@ module: github.com/autarchy-ai/starchart
 system:
   id: starchart
   name: Starchart
-  description: Checks Go module architecture, design records and system interface permissions. Shows the declared architecture and the packages and imports of one Go build.
+  description: Checks Go module architecture, design records and system interface permissions. Shows the declared architecture and the packages and imports of one Go build. Supplies import reports for Python packages.
 
 people:
   - id: developer
     name: Developer
-    description: Runs the checker on a Go module, on a workstation or in CI.
+    description: Runs the checker on a Go module and the producer on a Python package, on a workstation or in CI.
 
 external_systems:
   - id: go-command
@@ -33,12 +33,24 @@ relationships:
     to: github
     description: Reserves design numbers with
     technology: HTTPS
+  - from: developer
+    to: python-producer
+    description: Runs
+    technology: Command line
+  - from: checker
+    to: python-producer
+    description: Reads import reports from
+    technology: JSON file
 
 containers:
   - id: checker
     name: starchart
     technology: Go
     description: The starchart command for checks, package inspection, reservations and local architecture reports.
+  - id: python-producer
+    name: starchart_python.py
+    technology: Python
+    description: Writes one import report for a Python package with the Grimp library.
 
 layers:
   - id: command

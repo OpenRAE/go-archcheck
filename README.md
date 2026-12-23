@@ -25,7 +25,7 @@ A successful check prints `starchart: no findings`.
 - [Try a small example and see a violation](docs/tutorial.md)
 - [Install Starchart and check your module](docs/check-module.md)
 - [Look up the model, flags and exit codes](docs/model.md)
-- [Check permissions between repositories](docs/check-system.md)
+- [Check permissions between repositories](docs/check-system.md), with import reports from [Python packages](docs/check-system.md#create-a-python-report)
 - [Look up system models, reports and results](docs/system.md)
 - [Read the design decisions](docs/decisions/README.md)
 
