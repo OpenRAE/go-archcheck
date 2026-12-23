@@ -15,7 +15,9 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/autarchy-ai/starchart/internal/code"
 	"github.com/autarchy-ai/starchart/internal/finding"
+	"github.com/autarchy-ai/starchart/internal/model"
 )
 
 //go:embed view.html.tmpl
@@ -57,7 +59,7 @@ func prepareHTML(r *architectureReport, source string) ([]byte, error) {
 		"containerRows": func(id string) []reportRelationship { return rowsByContainer[id] },
 		"layerLabel":    func(id string) string { return layerLabels[id] },
 	}
-	tmpl, err := template.New("view").Funcs(funcs).Parse(source)
+	tmpl, err := template.New("view").Funcs(funcs).Funcs(indexObservations(r.Observations).funcs()).Parse(source)
 	if err != nil {
 		return nil, err
 	}
@@ -96,19 +98,36 @@ func deliverReport(ctx context.Context, w io.Writer, data []byte) error {
 	return ctx.Err()
 }
 
-const viewUsage = "usage: starchart view [-model path] [-format html|json]"
+const viewUsage = "usage: starchart view [-model path] [-format html|json] [-observed [-tests] [-path FROM TO]]"
 const viewHelp = viewUsage + `
 Show the declared architecture on standard output.
 -model path    Model path from the module root (default architecture/model.yaml)
 -format format Output format: html or json (default html)
-No Go packages or design records are necessary.
+-observed      Add imports and findings for the current Go build (JSON version 2).
+-tests         Include test variants with -observed.
+-path FROM TO  Show one shortest directed import path with -observed.
+Put both package selectors after all flags. Use an import path for production.
+With -tests, use PATH:VARIANT:FORTEST for internal, external or recompiled variants.
+FROM must be in the module. TO can also be a direct import except C.
+By default, the command reads only the model.
+No Go packages or design records are necessary for the default report.
 `
 
-func parseView(args []string, stderr io.Writer) (string, string, bool) {
+type viewOptions struct {
+	model, format string
+	observed      bool
+	query         code.ObservationQuery
+}
+
+func parseView(args []string, stderr io.Writer) (viewOptions, bool) {
+	var opts viewOptions
 	flags := flag.NewFlagSet("starchart view", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	name := flags.String("model", defaultModel, "model path")
-	format := flags.String("format", "html", "output format")
+	flags.StringVar(&opts.model, "model", defaultModel, "model path")
+	flags.StringVar(&opts.format, "format", "html", "output format")
+	flags.BoolVar(&opts.observed, "observed", false, "selected build")
+	flags.BoolVar(&opts.query.Tests, "tests", false, "test variants")
+	path := flags.Bool("path", false, "import path")
 	flags.Usage = func() {
 		// parseView writes help explicitly to stderr after flags.Parse returns.
 	}
@@ -118,31 +137,54 @@ func parseView(args []string, stderr io.Writer) (string, string, bool) {
 	case err != nil && !errors.Is(err, flag.ErrHelp):
 		message = safeDiagnostic(err.Error())
 	case err != nil:
-	case flags.NArg() != 0:
-		message = "starchart view: unexpected argument"
-	case *format != "html" && *format != reportJSON:
-		message = "starchart view: -format must be html or json"
-	case !fs.ValidPath(*name) || *name == ".":
-		message = "starchart view: -model must be a relative file path"
 	default:
-		return *name, *format, true
+		message = opts.complete(*path, flags.Args())
+		if message == "" {
+			return opts, true
+		}
+		message = "starchart view: " + message
 	}
 	if message != "" {
 		_, _ = fmt.Fprintln(stderr, message)
 	}
 	_, _ = io.WriteString(stderr, viewHelp)
-	return "", "", false
+	return viewOptions{}, false
 }
 
-func runView(ctx context.Context, args []string, fsys fs.FS, stdout, stderr io.Writer) int {
-	name, format, ok := parseView(args, stderr)
+// complete validates the flags, adds the path query and returns a usage problem, if any.
+func (o *viewOptions) complete(path bool, args []string) string {
+	switch {
+	case !o.observed && (o.query.Tests || path):
+		return "-tests and -path require -observed"
+	case !path && len(args) != 0:
+		return "unexpected argument"
+	case o.format != "html" && o.format != reportJSON:
+		return "-format must be html or json"
+	case !fs.ValidPath(o.model) || o.model == ".":
+		return "-model must be a relative file path"
+	case !path:
+		return ""
+	case len(args) != 2:
+		return "-path requires FROM and TO"
+	}
+	from, fromErr := parseInspectSelector(args[0], o.query.Tests)
+	to, toErr := parseInspectSelector(args[1], o.query.Tests)
+	if fromErr != nil || toErr != nil {
+		return "invalid package selector"
+	}
+	o.query.Path = &code.PathQuery{From: from, To: to}
+	return ""
+}
+
+func runView(ctx context.Context, args []string, fsys fs.FS, dir string, stdout, stderr io.Writer) int {
+	opts, ok := parseView(args, stderr)
 	if !ok {
 		return 2
 	}
 	if cancelErr := ctx.Err(); cancelErr != nil {
 		return viewError(stderr, cancelErr)
 	}
-	m, findings, err := validatedModel(fsys, name)
+	m, findings, err := validatedModel(fsys, opts.model)
 	if err != nil {
 		return viewError(stderr, err)
 	}
@@ -153,21 +195,41 @@ func runView(ctx context.Context, args []string, fsys fs.FS, stdout, stderr io.W
 		writeFindings(stderr, findings)
 		return 1
 	}
-	r, err := buildReport(m)
+	data, err := renderView(ctx, m, dir, opts)
 	if err != nil {
 		return viewError(stderr, err)
-	}
-	if cancelErr := ctx.Err(); cancelErr != nil {
-		return viewError(stderr, cancelErr)
-	}
-	data, err := prepareReport(r, format)
-	if err != nil {
-		return viewError(stderr, fmt.Errorf("prepare %s report: %w", format, err))
 	}
 	if err := deliverReport(ctx, stdout, data); err != nil {
 		return viewError(stderr, err)
 	}
 	return 0
+}
+
+// renderView prepares the complete report of a valid model before any output.
+func renderView(ctx context.Context, m *model.Model, dir string, opts viewOptions) ([]byte, error) {
+	r, err := buildReport(m)
+	if err != nil {
+		return nil, err
+	}
+	if opts.observed {
+		o, observeErr := code.Observe(ctx, dir, m, opts.model, opts.query)
+		if errors.Is(observeErr, code.ErrComponentModule) {
+			return nil, code.ErrComponentModule
+		}
+		if observeErr != nil {
+			// The loader error can contain private build data.
+			return nil, errors.New("observations unavailable: " + inspectionDiagnostic(observeErr))
+		}
+		r.addObservations(o)
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	data, err := prepareReport(r, opts.format)
+	if err != nil {
+		return nil, fmt.Errorf("prepare %s report: %w", opts.format, err)
+	}
+	return data, nil
 }
 
 func viewError(stderr io.Writer, err error) int {

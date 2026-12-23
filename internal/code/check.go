@@ -65,14 +65,7 @@ func (c *checker) checkOwners() {
 		return
 	}
 	for _, p := range c.graph.Packages {
-		if _, ok := componentOwner(c.model, p.Path); !ok {
-			c.add(finding.Finding{
-				Location: c.location,
-				Rule:     finding.Owner,
-				Message:  fmt.Sprintf("package %q has no component", p.Path),
-				Fix:      "Add the package to the packages of a component in a design step.",
-			})
-		}
+		c.checkOwner(p.Path)
 	}
 	for _, comp := range c.model.Components {
 		for _, pattern := range comp.Packages {
@@ -88,6 +81,20 @@ func (c *checker) checkOwners() {
 	}
 }
 
+// checkOwner reports a package that no component owns, once the model has components.
+func (c *checker) checkOwner(pkg string) {
+	if _, ok := componentOwner(c.model, pkg); ok || len(c.model.Components) == 0 {
+		return
+	}
+	c.add(finding.Finding{
+		Location: c.location,
+		Rule:     finding.Owner,
+		Message:  fmt.Sprintf("package %q has no component", pkg),
+		Fix:      "Add the package to the packages of a component in a design step.",
+	})
+}
+
+// checkPackage checks the layer of a package and the files inside that layer.
 func (c *checker) checkPackage(p Package) {
 	layer, ok := model.LayerOf(c.model, p.Path)
 	if !ok {

@@ -40,13 +40,13 @@ const (
 // breaks a rule.
 type Finding struct {
 	// Location is "file:line", or a file or directory when no line applies.
-	Location string
+	Location string `json:"location"`
 	// Rule is the identifier of the broken rule.
-	Rule string
+	Rule string `json:"rule"`
 	// Message states the problem.
-	Message string
+	Message string `json:"message"`
 	// Fix states the change that corrects the problem.
-	Fix string
+	Fix string `json:"fix"`
 }
 
 // String formats the finding as two lines: the location, the rule and the
