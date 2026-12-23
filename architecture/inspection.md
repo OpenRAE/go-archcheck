@@ -6,29 +6,34 @@ The [model](model.yaml) gives the component boundaries.
 
 [Semantic evidence](semantic-evidence.md) specifies the two queries that use the same build.
 
+The [component report](#component-report-version-1) uses the inventory for the measurements in [decision 0013](../docs/decisions/0013-structural-metrics.md).
+
 ## Command interface
 
 The command package selects `inspect` before the ordinary flag check.
 It uses the current directory as the module root.
 
-Only `-suggest -model path` reads an architecture model.
-Inspection reads no design record, reservation or revision.
+Only `-components` and `-suggest -model path` read an architecture model.
+No query reads a design record, reservation or revision.
 The ordinary command and `reserve` keep their flags and exit status.
 
 The help text is as follows.
 
 ```text
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -suggest [-model path]]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID] | -suggest [-model path]]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
-  -tests               Include test variants for inventory, -symbol, -path or -suggest.
-  -json                Write JSON. Use version 2 for -path and version 1 for all other reports.
+  -tests               Include separate test variants for inventory, -symbol, -path or -suggest.
+  -json                Write JSON version 2 for -path and version 1 for all other reports.
   -symbol selector     Show a declaration and its uses in this module.
   -type selector       Check the value and pointer against -interface.
   -interface selector  Select the interface for -type.
   -path                Show one shortest import path and its source sites.
+  -components          Show incoming and outgoing component dependencies for the production build.
+  -component ID        With -components, show one component and its incoming and outgoing edges.
   -suggest             Show candidate layers and component owners.
-  -model path          Compare candidates with a local model for -suggest only.
+  -model path          With -suggest, compare the packages with a local model.
+Use -components without -tests or another query. It reads architecture/model.yaml.
 Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
 Omit the pointer star. Use -type and -interface together without -tests.
 Use -path alone with two package selectors after all flags.
@@ -45,7 +50,7 @@ A gap identifies a limit of the evidence.
 
 General help prints the same first line before the flag list.
 Ordinary error messages stay the same.
-A separate Go `flag.FlagSet` uses `ContinueOnError`, four Boolean flags and four string flags.
+A separate Go `flag.FlagSet` uses `ContinueOnError`, five Boolean flags and five string flags.
 
 All Boolean flags start at false.
 Go flag syntax permits any flag order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
@@ -57,7 +62,7 @@ If `-path` is true, the command accepts exactly two operands after the flags.
 
 A true `-suggest` selects ownership candidates.
 The command accepts `-suggest` with `-tests`, `-json` and an optional `-model path` or `-model=path`.
-It rejects operands and combinations with an active `-path`, `-symbol`, `-type` or `-interface`.
+It rejects operands and combinations with an active `-path`, `-components`, `-symbol`, `-type` or `-interface`.
 
 An explicit model requires a final true value for `-suggest`.
 Each model argument must be a nonempty relative path with forward slashes.
@@ -103,9 +108,11 @@ Both cases give status 2.
 
 Status 0 gives one full report on standard output.
 This includes an empty inventory and a path query without a connection.
-The command sends one diagnostic line to standard error for an operational error.
 
-Each line starts with `starchart inspect: `.
+The command sends operational errors to standard error.
+Only model findings can give more than one diagnostic line.
+
+Except for model findings, each line starts with `starchart inspect: `.
 The following errors give status 1.
 
 | Condition | Message |
@@ -667,6 +674,205 @@ All string comparisons use ascending UTF-8 byte order.
 
 Each import stays with its source variant, file, site and target module.
 No observation gives a permission or a test exception.
+
+## Component report version 1
+
+### Selection and model input
+
+`starchart inspect -components` shows direct dependencies for all components.
+`starchart inspect -components -component code -json` selects the component with ID `code`.
+
+The query accepts no operands.
+It rejects true `-tests`, true `-path`, true `-suggest`, `-symbol`, `-type` and `-interface`.
+
+Only true `-components` permits `-component`.
+An empty ID is a usage error.
+Without `-component`, the report includes all components.
+
+These argument checks precede file access.
+The common usage error and help rules apply.
+
+The command reads `architecture/model.yaml` from the module root through `validatedModel`.
+The ordinary check and `view` read the same default file with the same function.
+
+The YAML, schema and semantic checks also apply to components outside the selection.
+Overlapping ownership patterns give model findings before the build.
+
+### Measurement
+
+The command gives the context, module directory, valid model and optional ID to `code.InspectComponents`.
+An empty component list or an unknown ID stops the query before the load.
+Otherwise, this function calls `Inspect(ctx, dir, false)` once.
+
+The module path in the model must equal `scope.module`.
+
+The checker alone compares imports with permissions.
+A dependency without a declaration still contributes to the measurement.
+
+1. Start with one row per model component, including components without active packages.
+2. Use the checker test support predicate on each production package.
+   Omit each matching package and all its imports.
+3. Assign each other package to exactly one component with the shared checker ownership function.
+   Use `model.MatchPattern` for both predicates.
+   Keep the assignment by package path, even for packages without imports.
+4. Examine the imports of each assigned package.
+   Ignore `standard`, `dependency` and `cgo`.
+   Stop on `unknown` because module membership is necessary.
+
+   For `main`, omit targets in the test support set.
+   Require an assignment for each other target.
+5. Omit imports within one owner.
+   Group the other imports by ordered owner pair, then by ordered package pair.
+   Keep each distinct physical site once per package pair.
+
+   Use the relative file path, one-based line and one-based byte column of the import literal.
+6. For each owner pair, add the target ID to the source outgoing list.
+   Add the source ID to the target incoming list.
+   Each count is the length of its list.
+7. Apply the exact ID selection after all checks and counts.
+   Keep the selected row and each edge with that ID at either end.
+   Keep all assignments, test support patterns, scope fields and inventory gaps.
+
+The package index avoids a pattern search for each import.
+Go maps and sorted slices suffice for the groups.
+
+Storage increases with the number of components, packages, pairs and sites.
+No component matrix or second build is necessary.
+
+### Output
+
+The field order is as follows.
+
+`Scope`, null values, escaping and line endings follow [inventory version 1](#report-version-1).
+All fields are mandatory.
+
+Empty result lists are `[]`.
+Only an absent filter gives a null `component` at the report level.
+
+```text
+Report     = {query: "components", version: "1", scope: Scope, gaps: [string],
+              testSupport: [string], component: string?, assignments: [Assignment],
+              components: [Component], edges: [Edge]}
+Assignment = {package: string, component: string}
+Component  = {id: string, incoming: integer, outgoing: integer,
+              incomingFrom: [string], outgoingTo: [string]}
+Edge       = {from: string, to: string, imports: [Pair]}
+Pair       = {from: string, to: string, sites: [Site]}
+Site       = {file: string, line: integer, column: integer}
+```
+
+`testSupport` gives the model patterns.
+`tests` is false.
+An isolated component has two zero counts and two empty lists.
+
+Edge endpoints are component IDs.
+Pair endpoints are package paths.
+Both use the import direction.
+
+Both formats use ascending UTF-8 byte order for strings and numeric order for integers.
+
+Sort patterns and neighbor IDs by value, assignments by package and components by ID.
+Sort edges and package pairs by `from`, then `to`.
+Sort sites by file, line and column with `compareSemanticSite`.
+
+```text
+query "components" version="1"
+scope <module> go=<goVersion> goos=<goos> goarch=<goarch> tags=<tags> cgo=<cgo> tests=false
+gaps <gaps>
+testSupport <testSupport>
+componentFilter <component>
+assignment <package> <component>
+component <id> incoming=<incoming> outgoing=<outgoing> incomingFrom=<incomingFrom> outgoingTo=<outgoingTo>
+edge <from> <to>
+  import <from> <to>
+    site <file>:<line>:<column>
+```
+
+The first five lines always occur.
+Each item in the remaining lists adds one line at the level shown.
+
+The command uses `renderSemanticHeader` and `inspectionLine` for text.
+Each variable field is a compact JSON value.
+The JSON encoder uses default escaping.
+
+The [common stream rules](#command-interface) apply to both formats.
+
+### Failures
+
+The build load checks for cancellation before it starts.
+The measurement checks the context between packages, and the command checks it before output.
+Cancellation gives `inspection canceled`.
+
+The common load and write errors apply.
+
+After argument checks, the first failure stops the report with status 1.
+The messages below use the common prefix and one line feed.
+
+| Condition | Message |
+| --- | --- |
+| Model file error | `cannot read architecture/model.yaml` |
+| Model decode error | `cannot parse architecture/model.yaml` |
+| Valid model with an empty component list | `model has no components` |
+| Requested ID absent from the model | `component not in model` |
+| Model and build module paths differ | `model module does not match go.mod` |
+| Production package without a component | `package has no component; run starchart for details` |
+| Unknown import kind, absent main target or missing site on a measured import | `incomplete package inventory` |
+
+For model findings, the command uses the `view` format instead of a fixed message.
+It writes each sorted `safeFinding` to standard error, then `starchart: N findings` or `starchart: 1 finding`.
+Each output ends with a line feed.
+
+A failed diagnostic write stops further output.
+No raw file, loader or parser error goes to the caller.
+
+### Component data flow and protection
+
+The [build data flow](#data-flow-and-protection) also applies to this query.
+
+```mermaid
+flowchart LR
+    Caller[Developer or CI]
+    subgraph Workspace[Workspace boundary]
+        Model[(Model file)]
+        Source[(Module files)]
+    end
+    subgraph Process[Starchart process]
+        CLI[Command]
+        Validate[Model validation]
+        Load[Production inspection]
+        Measure[Component measurement]
+    end
+    Go[Go toolchain]
+    Caller -->|Flags| CLI
+    CLI -->|Default model name| Validate
+    Model -->|YAML| Validate
+    Validate -->|Model or findings| CLI
+    CLI -->|Model and selection| Measure
+    Source -->|Module and source| Load
+    Load -->|Package query| Go
+    Go -->|Build evidence| Load
+    Load -->|Inventory and gaps| Measure
+    Measure -->|Report or error category| CLI
+    CLI -->|Report on stdout| Caller
+    CLI -->|Diagnostics on stderr| Caller
+```
+
+| Boundary and threat | Control | Verification |
+| --- | --- | --- |
+| Caller flags change the build | Only the fixed production query reaches Go | Invalid flags fail before a load |
+| Arguments select other files | The query has one fixed model path | A model flag is a usage error |
+| A model gives false ownership | Full validation and module equality | Overlap, foreign modules and missing owners stop output |
+| A filter hides incomplete evidence | All assignments and imports precede selection | An unknown import outside the selection stops output |
+| Repeated sites change counts | One edge per ordered owner pair | Duplicate sites leave both counts unchanged |
+| Names add terminal lines | JSON fields and safe findings | Quotes and newlines preserve the output layout |
+| Interrupted work gives false results | Context checks and checked writes | Cancellation and short writes give status 1 |
+
+A symbolic link at the model path can select a file outside the module.
+The caller must trust the model file and keep the checkout stable.
+Large models and inventories can exhaust job resources.
+
+Reports also disclose ownership and test support patterns.
+The caller must protect reports and diagnostics.
 
 ## Data flow and protection
 

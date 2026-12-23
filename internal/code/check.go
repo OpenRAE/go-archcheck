@@ -65,7 +65,7 @@ func (c *checker) checkOwners() {
 		return
 	}
 	for _, p := range c.graph.Packages {
-		if _, ok := componentOf(c.model, p.Path); !ok {
+		if _, ok := componentOwner(c.model, p.Path); !ok {
 			c.add(finding.Finding{
 				Location: c.location,
 				Rule:     finding.Owner,
@@ -101,8 +101,8 @@ func (c *checker) checkPackage(p Package) {
 		}
 		return
 	}
-	owner, _ := componentOf(c.model, p.Path)
-	support := c.testSupport(p.Path)
+	owner, _ := componentOwner(c.model, p.Path)
+	support := isTestSupport(c.model, p.Path)
 	for _, f := range p.Files {
 		c.checkFile(layer, owner, support, f)
 	}
@@ -144,7 +144,7 @@ func (c *checker) checkInternal(layer model.Layer, owner *model.Component, suppo
 			Fix:      fmt.Sprintf("Use a package of a layer that %q uses, or add %q to its uses in a design step.", layer.ID, target.ID),
 		})
 	}
-	if c.testSupport(imp.Path) && !f.Test && !support {
+	if isTestSupport(c.model, imp.Path) && !f.Test && !support {
 		c.add(finding.Finding{
 			Location: location(f, imp.Line),
 			Rule:     finding.TestSupport,
@@ -154,10 +154,10 @@ func (c *checker) checkInternal(layer model.Layer, owner *model.Component, suppo
 	}
 	// A test file can use any test support package, which exists for the
 	// tests of other components.
-	if f.Test && c.testSupport(imp.Path) {
+	if f.Test && isTestSupport(c.model, imp.Path) {
 		return
 	}
-	targetOwner, ok := componentOf(c.model, imp.Path)
+	targetOwner, ok := componentOwner(c.model, imp.Path)
 	if owner == nil || !ok || targetOwner.ID == owner.ID || slices.Contains(owner.DependsOn, targetOwner.ID) {
 		return
 	}
@@ -212,8 +212,8 @@ func (c *checker) rules(layer model.Layer, owner *model.Component, test bool) []
 	return rules
 }
 
-// componentOf returns the component whose package patterns match pkg.
-func componentOf(m *model.Model, pkg string) (*model.Component, bool) {
+// componentOwner returns the component whose package patterns match pkg.
+func componentOwner(m *model.Model, pkg string) (*model.Component, bool) {
 	for i := range m.Components {
 		comp := &m.Components[i]
 		if slices.ContainsFunc(comp.Packages, func(pattern string) bool { return model.MatchPattern(pattern, pkg) }) {
@@ -223,8 +223,9 @@ func componentOf(m *model.Model, pkg string) (*model.Component, bool) {
 	return nil, false
 }
 
-func (c *checker) testSupport(pkg string) bool {
-	return slices.ContainsFunc(c.model.TestSupport, func(pattern string) bool { return model.MatchPattern(pattern, pkg) })
+// isTestSupport reports whether pkg exists only for tests.
+func isTestSupport(m *model.Model, pkg string) bool {
+	return slices.ContainsFunc(m.TestSupport, func(pattern string) bool { return model.MatchPattern(pattern, pkg) })
 }
 
 func ruleFinding(r model.Rule, f File, line int, what string) finding.Finding {

@@ -8,24 +8,28 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 
 	"github.com/autarchy-ai/starchart/internal/code"
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -suggest [-model path]]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID] | -suggest [-model path]]"
 const inspectHelp = inspectUsage + "\n" +
 	"Inspect one Go build in the current module.\n" +
 	"With no query, show packages and direct imports.\n" +
-	"  -tests               Include test variants for inventory, -symbol, -path or -suggest.\n" +
-	"  -json                Write JSON. Use version 2 for -path and version 1 for all other reports.\n" +
+	"  -tests               Include separate test variants for inventory, -symbol, -path or -suggest.\n" +
+	"  -json                Write JSON version 2 for -path and version 1 for all other reports.\n" +
 	"  -symbol selector     Show a declaration and its uses in this module.\n" +
 	"  -type selector       Check the value and pointer against -interface.\n" +
 	"  -interface selector  Select the interface for -type.\n" +
 	"  -path                Show one shortest import path and its source sites.\n" +
+	"  -components          Show incoming and outgoing component dependencies for the production build.\n" +
+	"  -component ID        With -components, show one component and its incoming and outgoing edges.\n" +
 	"  -suggest             Show candidate layers and component owners.\n" +
-	"  -model path          Compare candidates with a local model for -suggest only.\n" +
+	"  -model path          With -suggest, compare the packages with a local model.\n" +
+	"Use -components without -tests or another query. It reads architecture/model.yaml.\n" +
 	"Use import/path.Name or, for -symbol only, import/path.Receiver.Method.\n" +
 	"Omit the pointer star. Use -type and -interface together without -tests.\n" +
 	"Use -path alone with two package selectors after all flags.\n" +
@@ -45,6 +49,8 @@ type inspectOptions struct {
 	tests, json, path  bool
 	suggest            bool
 	model              string
+	components         bool
+	component          string
 	symbol, typ, iface code.Selector
 	from, to           code.InspectionSelector
 }
@@ -101,18 +107,29 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 		opts.model = value
 		return nil
 	})
+	flags.BoolVar(&opts.components, "components", false, "")
+	flags.Func("component", "", func(value string) error {
+		if value == "" {
+			return errInspectArguments
+		}
+		opts.component = value
+		return nil
+	})
 	return flags
 }
 
 func validateInspectQueries(opts inspectOptions) error {
 	hasSymbol, hasType, hasInterface := opts.symbol != (code.Selector{}), opts.typ != (code.Selector{}), opts.iface != (code.Selector{})
-	if hasType != hasInterface || (hasType && (hasSymbol || opts.tests)) {
+	queries := 0
+	for _, active := range []bool{hasSymbol, hasType || hasInterface, opts.path, opts.components, opts.suggest} {
+		if active {
+			queries++
+		}
+	}
+	if queries > 1 || hasType != hasInterface || opts.tests && (hasType || opts.components) {
 		return errInspectArguments
 	}
-	if (opts.path || opts.suggest) && (hasSymbol || hasType) {
-		return errInspectArguments
-	}
-	if opts.path && opts.suggest || opts.model != "" && !opts.suggest {
+	if opts.component != "" && !opts.components || opts.model != "" && !opts.suggest {
 		return errInspectArguments
 	}
 	return nil
@@ -150,7 +167,7 @@ func parseInspectSelector(value string, tests bool) (code.InspectionSelector, er
 	}
 }
 
-func runInspect(ctx context.Context, args []string, dir string, stdout, stderr io.Writer) int {
+func runInspect(ctx context.Context, args []string, fsys fs.FS, dir string, stdout, stderr io.Writer) int {
 	opts, err := parseInspect(args)
 	if err != nil {
 		message := inspectHelp
@@ -162,6 +179,9 @@ func runInspect(ctx context.Context, args []string, dir string, stdout, stderr i
 		}
 		return 2
 	}
+	if opts.components {
+		return runInspectComponents(ctx, opts, fsys, dir, stdout, stderr)
+	}
 	render, err := inspectionRenderer(ctx, dir, opts)
 	if err != nil {
 		return inspectFailure(stderr, inspectionDiagnostic(err))
@@ -169,31 +189,22 @@ func runInspect(ctx context.Context, args []string, dir string, stdout, stderr i
 	return writeInspection(ctx, render, stdout, stderr)
 }
 
+// inspectionDiagnostic returns a fixed message and never a raw loader error.
 func inspectionDiagnostic(err error) string {
-	switch {
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return "inspection canceled"
-	case errors.Is(err, code.ErrInspectionRoot):
-		return code.ErrInspectionRoot.Error()
-	case errors.Is(err, code.ErrInspectionIncomplete):
-		return code.ErrInspectionIncomplete.Error()
-	case errors.Is(err, code.ErrInspectionNoMatch):
-		return code.ErrInspectionNoMatch.Error()
-	case errors.Is(err, code.ErrInspectionAmbiguous):
-		return code.ErrInspectionAmbiguous.Error()
-	case errors.Is(err, code.ErrInspectionInterface):
-		return code.ErrInspectionInterface.Error()
-	case errors.Is(err, code.ErrInspectionSource):
-		return code.ErrInspectionSource.Error()
-	case errors.Is(err, code.ErrInspectionTarget):
-		return code.ErrInspectionTarget.Error()
-	case errors.Is(err, code.ErrInspectionModel):
-		return code.ErrInspectionModel.Error()
-	case errors.Is(err, errInspectModel):
-		return errInspectModel.Error()
-	default:
-		return code.ErrInspectionLoad.Error()
 	}
+	for _, known := range []error{
+		code.ErrInspectionRoot, code.ErrInspectionIncomplete, code.ErrInspectionNoMatch, code.ErrInspectionAmbiguous,
+		code.ErrInspectionInterface, code.ErrInspectionSource, code.ErrInspectionTarget,
+		code.ErrComponentsEmpty, code.ErrComponentUnknown, code.ErrComponentModule, code.ErrComponentNoOwner,
+		errInspectModel,
+	} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	return code.ErrInspectionLoad.Error()
 }
 
 func inspectMessage(w io.Writer, message string) error {

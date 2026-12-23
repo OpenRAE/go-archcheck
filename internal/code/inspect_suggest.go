@@ -3,7 +3,6 @@ package code
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -57,9 +56,6 @@ type UnresolvedPackage struct {
 
 const missingComponent = "missing-component"
 
-// ErrInspectionModel reports an architecture model of another module.
-var ErrInspectionModel = errors.New("model module does not match go.mod")
-
 // InspectSuggest groups the packages of the active build into candidate layers
 // and components. The model is nil or validated.
 func InspectSuggest(ctx context.Context, dir string, tests bool, m *model.Model) (OwnershipInspection, error) {
@@ -69,7 +65,7 @@ func InspectSuggest(ctx context.Context, dir string, tests bool, m *model.Model)
 			return OwnershipInspection{}, ErrInspectionRoot
 		}
 		if mod != m.Module {
-			return OwnershipInspection{}, ErrInspectionModel
+			return OwnershipInspection{}, ErrComponentModule
 		}
 	}
 	inventory, err := Inspect(ctx, dir, tests)
@@ -82,7 +78,7 @@ func InspectSuggest(ctx context.Context, dir string, tests bool, m *model.Model)
 func suggestOwners(ctx context.Context, inventory Inspection, m *model.Model) (OwnershipInspection, error) {
 	mod := inventory.Scope.Module
 	if m != nil && m.Module != mod {
-		return OwnershipInspection{}, ErrInspectionModel
+		return OwnershipInspection{}, ErrComponentModule
 	}
 	s := ownerSuggester{
 		mod:    mod,
@@ -148,7 +144,7 @@ func (s *ownerSuggester) add(pkg string) error {
 	if s.model != nil {
 		gap := OwnershipGap{Path: pkg, Reason: "missing-layer"}
 		if layer, found := model.LayerOf(s.model, pkg); found {
-			if owner, owned := componentOf(s.model, pkg); owned {
+			if owner, owned := componentOwner(s.model, pkg); owned {
 				s.report.Assignments = append(s.report.Assignments, OwnershipAssignment{Path: pkg, Layer: layer.ID, Component: owner.ID})
 				return nil
 			}

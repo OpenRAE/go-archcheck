@@ -171,13 +171,13 @@ func TestInspectSuggestForeignModel(t *testing.T) {
 	foreign.Module = "example.com/other"
 	// The failed build proves that the module check runs before the Go load.
 	dir := inspectFixture(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27.0\n", "p.go": "package m\nvar _ = missing\n"})
-	if r, err := InspectSuggest(t.Context(), dir, false, foreign); !errors.Is(err, ErrInspectionModel) || r.Query != "" {
+	if r, err := InspectSuggest(t.Context(), dir, false, foreign); !errors.Is(err, ErrComponentModule) || r.Query != "" {
 		t.Fatalf("foreign model = %+v, %v", r, err)
 	}
 	if _, err := InspectSuggest(t.Context(), dir, false, suggestModel()); !errors.Is(err, ErrInspectionLoad) {
 		t.Fatalf("local model = %v", err)
 	}
-	if _, err := suggestOwners(t.Context(), suggestInventory(), foreign); !errors.Is(err, ErrInspectionModel) {
+	if _, err := suggestOwners(t.Context(), suggestInventory(), foreign); !errors.Is(err, ErrComponentModule) {
 		t.Fatalf("inventory check = %v", err)
 	}
 	if _, err := suggestOwners(t.Context(), suggestInventory("example.com/other/x"), nil); !errors.Is(err, ErrInspectionIncomplete) {

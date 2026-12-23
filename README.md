@@ -48,8 +48,16 @@ The search stops at packages outside the module inventory.
 
 Use [ownership candidates](docs/check-module.md#select-package-owners) to start a model or find packages without owners.
 
-Inventory, declaration, type and ownership JSON use version `"1"`.
+After you create a model, count the direct neighbors of each component.
+
+```sh
+starchart inspect -components
+```
+
+See [Measure component dependencies](docs/check-module.md#measure-component-dependencies).
+
 Path JSON uses version `"2"`.
+All other inspection JSON uses version `"1"`.
 All reports include explicit gaps for unknown data.
 
 Use [declaration and type queries](docs/check-module.md#trace-a-declaration) to find uses or check an interface.

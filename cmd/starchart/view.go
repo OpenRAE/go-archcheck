@@ -107,7 +107,7 @@ No Go packages or design records are necessary.
 func parseView(args []string, stderr io.Writer) (string, string, bool) {
 	flags := flag.NewFlagSet("starchart view", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	name := flags.String("model", "architecture/model.yaml", "model path")
+	name := flags.String("model", defaultModel, "model path")
 	format := flags.String("format", "html", "output format")
 	flags.Usage = func() {
 		// parseView writes help explicitly to stderr after flags.Parse returns.
@@ -150,10 +150,7 @@ func runView(ctx context.Context, args []string, fsys fs.FS, stdout, stderr io.W
 		return viewError(stderr, cancelErr)
 	}
 	if len(findings) > 0 {
-		for _, f := range findings {
-			_, _ = fmt.Fprintln(stderr, safeFinding(f))
-		}
-		_, _ = fmt.Fprintf(stderr, "starchart: %d %s\n", len(findings), plural(len(findings), "finding", "findings"))
+		writeFindings(stderr, findings)
 		return 1
 	}
 	r, err := buildReport(m)
