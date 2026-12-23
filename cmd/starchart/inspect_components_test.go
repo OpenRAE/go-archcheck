@@ -27,6 +27,17 @@ func TestComponentArguments(t *testing.T) {
 		{"-components", "private-marker"},
 		{"-components", "-model=private-marker"},
 		{"-components=private-marker"},
+		{"-base", "private-marker"},
+		{"-edge", "private-marker:b"},
+		{"-components", "-base="},
+		{"-components", "-edge="},
+		{"-components", "-edge=private-marker"},
+		{"-components", "-edge=private-marker:"},
+		{"-components", "-edge=:private-marker"},
+		{"-components", "-base=private-marker", "-component=a"},
+		{"-components", "-base=private-marker", "-edge=a:b"},
+		{"-components", "-component=private-marker", "-edge=a:b"},
+		{"-components", "-tests", "-base=private-marker"},
 	} {
 		// The nil file system proves that each error precedes the model read.
 		status, out, errOut := runCommand(t, append([]string{"inspect"}, args...), nil)
@@ -37,6 +48,14 @@ func TestComponentArguments(t *testing.T) {
 	opts, err := parseInspect([]string{"-components", "-tests", "-tests=false", "-path=false", "-component=a", "--component", "b", "-json", "--"})
 	if err != nil || !opts.components || opts.component != "b" || !opts.json || opts.tests || opts.path {
 		t.Errorf("valid arguments = %+v, %v", opts, err)
+	}
+	opts, err = parseInspect([]string{"--base=old.json", "-json", "-base", "base.json", "-components"})
+	if err != nil || opts.base != "base.json" || !opts.json {
+		t.Errorf("valid base = %+v, %v", opts, err)
+	}
+	opts, err = parseInspect([]string{"-edge", "a:b", "-components"})
+	if err != nil || opts.edgeFrom != "a" || opts.edgeTo != "b" {
+		t.Errorf("valid edge = %+v, %v", opts, err)
 	}
 }
 
@@ -99,6 +118,7 @@ func TestComponentBuild(t *testing.T) {
 		t.Setenv(name, "off")
 	}
 	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOENV", "off")
 	t.Setenv("CGO_ENABLED", "0")
 	dir := t.TempDir()
 	for _, name := range []string{"architecture", "internal/core"} {
@@ -136,7 +156,7 @@ func TestComponentBuild(t *testing.T) {
 
 func TestComponentOutput(t *testing.T) {
 	r := code.ComponentInspection{
-		Query: "components", Version: "1", Gaps: []string{}, TestSupport: []string{},
+		Query: "components", Version: "2", Gaps: []string{}, TestSupport: []string{},
 		Assignments: []code.ComponentAssignment{{Package: "p", Component: "a"}},
 		Components:  []code.ComponentCoupling{{ID: "a", Outgoing: 1, IncomingFrom: []string{}, OutgoingTo: []string{"b"}}},
 		Edges: []code.ComponentEdge{{From: "a", To: "b", Imports: []code.ComponentImport{

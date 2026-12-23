@@ -5,19 +5,28 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"golang.org/x/tools/go/packages"
 )
 
+const goFlags = "GOFLAGS"
+
 // checkBuildFlags rejects source views that the package loader cannot reproduce.
-// It inspects GOFLAGS from the process environment or the saved Go environment file.
-func checkBuildFlags(ctx context.Context, env []string) error {
+// It inspects the GOFLAGS that the go command uses in the directory.
+func checkBuildFlags(ctx context.Context, dir string, env []string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if env == nil {
 		env = os.Environ()
 	}
-	flags, err := effectiveGoFlags(env)
+	flags, found, err := callerGoSetting(env, goFlags)
+	if err == nil && !found {
+		// Only this case needs the installation, so an overlay of the caller never reaches the go command.
+		flags, err = installedGoFlags(ctx, dir, env)
+	}
 	if err != nil {
 		return err
 	}
@@ -35,32 +44,77 @@ func checkBuildFlags(ctx context.Context, env []string) error {
 	return nil
 }
 
-func effectiveGoFlags(env []string) (string, error) {
-	if flags, ok := envLookup(env, "GOFLAGS"); ok {
-		return flags, nil
+func installedGoFlags(ctx context.Context, dir string, env []string) (string, error) {
+	installation, err := goInstallation(&packages.Config{Context: ctx, Dir: dir, Env: env}, load)
+	if err != nil {
+		return "", err
+	}
+	return effectiveGoSetting(env, installation, goFlags)
+}
+
+// goInstallation finds the Go installation that the go command selects for the configuration.
+// Another package driver cannot answer for the go command, so the query always uses the Go driver.
+func goInstallation(config *packages.Config, query inspectionLoader) (string, error) {
+	c := *config
+	c.Mode, c.Tests = packages.NeedName|packages.NeedFiles, false
+	c.Env = append(slices.Clone(config.Env), "GOPACKAGESDRIVER=off")
+	roots, err := query(&c, "runtime")
+	if err != nil {
+		return "", err
+	}
+	if len(roots) != 1 || roots[0].Dir == "" {
+		return "", errors.New("cannot find the Go installation")
+	}
+	return filepath.Join(roots[0].Dir, "..", ".."), nil
+}
+
+// effectiveGoSetting follows the go command: the go.env file of the installation supplies the last value.
+func effectiveGoSetting(env []string, installation, key string) (string, error) {
+	value, found, err := callerGoSetting(env, key)
+	if err != nil || found {
+		return value, err
+	}
+	value, _, err = savedGoSetting(filepath.Join(installation, "go.env"), key)
+	return value, err
+}
+
+// callerGoSetting reads the process value and then the user file.
+// An empty process value selects the file, but an empty value in the file is a value.
+func callerGoSetting(env []string, key string) (value string, found bool, err error) {
+	if value, _ = envLookup(env, key); value != "" {
+		return value, true, nil
 	}
 	path := goEnvPath(env)
 	if path == "" {
-		return "", nil
+		return "", false, nil
 	}
-	data, err := readGoEnvFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", nil
-		}
-		return "", errors.New("cannot read effective Go build flags")
-	}
-	return parseGoEnvFlags(string(data)), nil
+	return savedGoSetting(path, key)
 }
 
-func readGoEnvFile(path string) ([]byte, error) {
-	clean := filepath.Clean(path)
-	root, err := os.OpenRoot(filepath.Dir(clean))
+func savedGoSetting(path, key string) (value string, found bool, err error) {
+	data, err := readGoFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, errors.New("cannot read effective Go build flags")
+	}
+	value, found = parseGoEnv(string(data), key)
+	return value, found, nil
+}
+
+// readGoFile follows symbolic links, as the go command does for its own files.
+func readGoFile(path string) ([]byte, error) {
+	physical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(filepath.Dir(physical))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return root.ReadFile(filepath.Base(clean))
+	return root.ReadFile(filepath.Base(physical))
 }
 
 func goEnvPath(env []string) string {
@@ -89,15 +143,14 @@ func envLookup(env []string, key string) (string, bool) {
 	return val, found
 }
 
-func parseGoEnvFlags(data string) string {
-	var flags string
+func parseGoEnv(data, key string) (value string, found bool) {
 	for line := range strings.SplitSeq(data, "\n") {
 		line = strings.TrimSuffix(line, "\r")
-		if after, ok := strings.CutPrefix(line, "GOFLAGS="); ok {
-			flags = after
+		if after, ok := strings.CutPrefix(line, key+"="); ok {
+			value, found = after, true
 		}
 	}
-	return flags
+	return value, found
 }
 
 // splitGoFlags matches cmd/internal/quoted.Split: only a quote at the start

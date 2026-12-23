@@ -45,7 +45,7 @@ func inspectSymbolWithLoader(ctx context.Context, dir string, tests bool, select
 }
 
 func semanticGaps(gaps []string) []string {
-	return slices.DeleteFunc(slices.Clone(gaps), func(gap string) bool { return gap == "module" || gap == "site" })
+	return slices.DeleteFunc(slices.Clone(gaps), func(gap string) bool { return gap == moduleSetting || gap == "site" })
 }
 
 func (b inspectionBuild) selectDeclarations(ctx context.Context, selector Selector, typesOnly bool) ([]selectedDeclaration, error) {

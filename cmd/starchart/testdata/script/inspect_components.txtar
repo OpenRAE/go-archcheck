@@ -9,15 +9,15 @@ env GOARCH=amd64
 env GOFLAGS=
 exitcode 0 starchart inspect -components
 ! stderr .
-cmp stdout components.txt
+cmpenv stdout components.txt
 exitcode 0 starchart inspect -json --components
 ! stderr .
-cmp stdout components.json
+cmpenv stdout components.json
 
 # The filter keeps the counts that the full report gives.
 exitcode 0 starchart inspect -components -component store
 ! stderr .
-cmp stdout store.txt
+cmpenv stdout store.txt
 
 # A later inventory needs no model and keeps its form.
 exitcode 0 starchart inspect -json
@@ -145,9 +145,9 @@ package v1
 
 import _ "example.com/m/internal/store"
 -- components.txt --
-query "components" version="1"
-scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
-gaps ["goVersion","tags"]
+query "components" version="2"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=false
+gaps []
 testSupport ["example.com/m/internal/kit"]
 componentFilter null
 assignment "example.com/m/internal/alone" "alone"
@@ -164,9 +164,9 @@ edge "api" "store"
   import "example.com/m/internal/api/v1" "example.com/m/internal/store"
     site "internal/api/v1/v1.go":3:10
 -- store.txt --
-query "components" version="1"
-scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
-gaps ["goVersion","tags"]
+query "components" version="2"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=false
+gaps []
 testSupport ["example.com/m/internal/kit"]
 componentFilter "store"
 assignment "example.com/m/internal/alone" "alone"
@@ -181,7 +181,7 @@ edge "api" "store"
   import "example.com/m/internal/api/v1" "example.com/m/internal/store"
     site "internal/api/v1/v1.go":3:10
 -- components.json --
-{"query":"components","version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"testSupport":["example.com/m/internal/kit"],"component":null,"assignments":[{"package":"example.com/m/internal/alone","component":"alone"},{"package":"example.com/m/internal/api","component":"api"},{"package":"example.com/m/internal/api/v1","component":"api"},{"package":"example.com/m/internal/store","component":"store"}],"components":[{"id":"alone","incoming":0,"outgoing":0,"incomingFrom":[],"outgoingTo":[]},{"id":"api","incoming":0,"outgoing":1,"incomingFrom":[],"outgoingTo":["store"]},{"id":"store","incoming":1,"outgoing":0,"incomingFrom":["api"],"outgoingTo":[]}],"edges":[{"from":"api","to":"store","imports":[{"from":"example.com/m/internal/api","to":"example.com/m/internal/store","sites":[{"file":"internal/api/api.go","line":7,"column":4},{"file":"internal/api/api.go","line":8,"column":8}]},{"from":"example.com/m/internal/api/v1","to":"example.com/m/internal/store","sites":[{"file":"internal/api/v1/v1.go","line":3,"column":10}]}]}]}
+{"query":"components","version":"2","scope":{"module":"example.com/m","goVersion":"$GOVERSION","goos":"linux","goarch":"amd64","tags":[],"cgo":false,"tests":false},"gaps":[],"testSupport":["example.com/m/internal/kit"],"component":null,"assignments":[{"package":"example.com/m/internal/alone","component":"alone"},{"package":"example.com/m/internal/api","component":"api"},{"package":"example.com/m/internal/api/v1","component":"api"},{"package":"example.com/m/internal/store","component":"store"}],"components":[{"id":"alone","incoming":0,"outgoing":0,"incomingFrom":[],"outgoingTo":[]},{"id":"api","incoming":0,"outgoing":1,"incomingFrom":[],"outgoingTo":["store"]},{"id":"store","incoming":1,"outgoing":0,"incomingFrom":["api"],"outgoingTo":[]}],"edges":[{"from":"api","to":"store","imports":[{"from":"example.com/m/internal/api","to":"example.com/m/internal/store","sites":[{"file":"internal/api/api.go","line":7,"column":4},{"file":"internal/api/api.go","line":8,"column":8}]},{"from":"example.com/m/internal/api/v1","to":"example.com/m/internal/store","sites":[{"file":"internal/api/v1/v1.go","line":3,"column":10}]}]}],"internal":[{"from":"api","to":"api","imports":[{"from":"example.com/m/internal/api","to":"example.com/m/internal/api/v1","sites":[{"file":"internal/api/api.go","line":6,"column":4}]}]}]}
 -- unknown.txt --
 starchart inspect: component not in model
 -- owner.txt --

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 
 	"github.com/autarchy-ai/starchart/internal/code"
+	"github.com/autarchy-ai/starchart/internal/model"
 )
 
 // runInspectComponents measures the production build with the default model.
@@ -24,11 +25,28 @@ func runInspectComponents(ctx context.Context, opts inspectOptions, fsys fs.FS, 
 		writeFindings(stderr, findings)
 		return 1
 	}
-	r, err := code.InspectComponents(ctx, dir, m, opts.component)
+	render, err := componentRenderer(ctx, dir, m, opts)
 	if err != nil {
 		return inspectFailure(stderr, inspectionDiagnostic(err))
 	}
-	return writeInspection(ctx, func(w io.Writer) error { return renderComponents(w, r, opts.json) }, stdout, stderr)
+	return writeInspection(ctx, render, stdout, stderr)
+}
+
+func componentRenderer(ctx context.Context, dir string, m *model.Model, opts inspectOptions) (func(io.Writer) error, error) {
+	if opts.base != "" {
+		base, err := readComponentBase(ctx, dir, opts.base)
+		if err != nil {
+			return nil, err
+		}
+		r, err := code.CompareComponents(ctx, dir, m, base)
+		return func(w io.Writer) error { return renderComparison(w, r, opts.json) }, err
+	}
+	if opts.edgeFrom != "" {
+		r, err := code.ExplainComponentEdge(ctx, dir, m, opts.edgeFrom, opts.edgeTo)
+		return func(w io.Writer) error { return renderExplanation(w, r, opts.json) }, err
+	}
+	r, err := code.InspectComponents(ctx, dir, m, opts.component)
+	return func(w io.Writer) error { return renderComponents(w, r, opts.json) }, err
 }
 
 func renderComponents(w io.Writer, r code.ComponentInspection, jsonOutput bool) error {
@@ -52,25 +70,33 @@ func renderComponents(w io.Writer, r code.ComponentInspection, jsonOutput bool) 
 		}
 	}
 	for _, e := range r.Edges {
-		if err := renderComponentEdge(w, e); err != nil {
+		if err := renderComponentEdge(w, "edge", e); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func renderComponentEdge(w io.Writer, e code.ComponentEdge) error {
-	if err := inspectionLine(w, "edge %s %s\n", e.From, e.To); err != nil {
+// renderComponentEdge puts a fixed label before the two component IDs.
+func renderComponentEdge(w io.Writer, label string, e code.ComponentEdge) error {
+	if err := inspectionLine(w, label+" %s %s\n", e.From, e.To); err != nil {
 		return err
 	}
 	for _, imp := range e.Imports {
-		if err := inspectionLine(w, "  import %s %s\n", imp.From, imp.To); err != nil {
+		if err := renderComponentImport(w, "  import", imp); err != nil {
 			return err
 		}
-		for _, s := range imp.Sites {
-			if err := inspectionLine(w, "    site %s:%s:%s\n", s.File, s.Line, s.Column); err != nil {
-				return err
-			}
+	}
+	return nil
+}
+
+func renderComponentImport(w io.Writer, label string, imp code.ComponentImport) error {
+	if err := inspectionLine(w, label+" %s %s\n", imp.From, imp.To); err != nil {
+		return err
+	}
+	for _, s := range imp.Sites {
+		if err := inspectionLine(w, "    site %s:%s:%s\n", s.File, s.Line, s.Column); err != nil {
+			return err
 		}
 	}
 	return nil
