@@ -26,6 +26,7 @@ func inspectFixture(t *testing.T, files map[string]string) string {
 	t.Setenv("GOTOOLCHAIN", "local")
 	t.Setenv("CGO_ENABLED", "0")
 	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOENV", "off")
 	dir := t.TempDir()
 	writeFiles(t, dir, files)
 	return dir
@@ -509,6 +510,7 @@ func BenchmarkInspect(b *testing.B) {
 	b.Setenv("GOTOOLCHAIN", "local")
 	b.Setenv("CGO_ENABLED", "0")
 	b.Setenv("GOFLAGS", "")
+	b.Setenv("GOENV", "off")
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := Inspect(b.Context(), "../..", false); err != nil {

@@ -167,6 +167,7 @@ func commandPathFixture(t *testing.T) string {
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOTOOLCHAIN", "local")
 	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOENV", "off")
 	t.Setenv("CGO_ENABLED", "0")
 	dir := t.TempDir()
 	for name, source := range map[string]string{

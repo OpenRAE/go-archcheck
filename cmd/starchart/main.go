@@ -5,7 +5,7 @@
 //	starchart [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
 //	starchart view [-model path] [-format html|json] [-observed [-tests] [-path FROM TO]]
 //	starchart reserve -repo owner/name -issue N [-designs dir]
-//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID] | -suggest [-model path]]
+//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path]]
 //	starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...
 //
 // The command checks the model, design records, and Go packages. The
@@ -28,6 +28,8 @@
 // The -components query reads the architecture model. It counts the direct
 // neighbors of each component in the production build and gives the import sites.
 // Use -component with a component ID to show one component and its edges.
+// Use -base with a component report to show the changes since that report. Use
+// -edge to show one component dependency and its shortest return path.
 // The -suggest query reads a model only with -model.
 // Use -symbol to select a declaration and its module uses. Use -type with
 // -interface to check value and pointer satisfaction.
@@ -43,7 +45,7 @@
 // shows declared owners, ownership gaps and unresolved packages. It writes no
 // model and gives no permissions.
 //
-// Path JSON has version 2; all other inspection JSON has version 1.
+// Each JSON report has its own version. See docs/model.md.
 // External packages can terminate a path but cannot supply outgoing edges.
 //
 // The check exits with status 0 when it has no findings. It exits with

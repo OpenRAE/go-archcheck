@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 
@@ -37,6 +38,8 @@ func TestScripts(t *testing.T) {
 			env.Setenv("GOPATH", filepath.Join(env.WorkDir, ".gopath"))
 			env.Setenv("GOPROXY", "off")
 			env.Setenv("GOTOOLCHAIN", "local")
+			// Component reports give the version of the toolchain that runs the tests.
+			env.Setenv("GOVERSION", runtime.Version())
 			return nil
 		},
 	})

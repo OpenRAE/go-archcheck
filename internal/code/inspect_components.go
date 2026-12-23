@@ -18,7 +18,7 @@ var (
 	ErrComponentNoOwner = errors.New("package has no component; run starchart for details")
 )
 
-// ComponentInspection is the version 1 report of the observed component dependencies.
+// ComponentInspection is the version 2 report of the observed component dependencies.
 type ComponentInspection struct {
 	Query       string                `json:"query"`
 	Version     string                `json:"version"`
@@ -29,6 +29,8 @@ type ComponentInspection struct {
 	Assignments []ComponentAssignment `json:"assignments"`
 	Components  []ComponentCoupling   `json:"components"`
 	Edges       []ComponentEdge       `json:"edges"`
+	// Internal has the imports between packages of one component. They add no neighbors.
+	Internal []ComponentEdge `json:"internal"`
 }
 
 // ComponentAssignment gives the owner of one production package.
@@ -74,6 +76,9 @@ func InspectComponents(ctx context.Context, dir string, m *model.Model, id strin
 	if err != nil {
 		return ComponentInspection{}, err
 	}
+	if err := addBuildSettings(ctx, dir, &r, load); err != nil {
+		return ComponentInspection{}, err
+	}
 	return measureComponents(ctx, r, m, id)
 }
 
@@ -91,11 +96,15 @@ type componentMeasurement struct {
 	sites  map[componentPair]map[componentPair][]InspectionSite
 }
 
+func newComponentMeasurement(m *model.Model) componentMeasurement {
+	return componentMeasurement{model: m, owners: map[string]string{}, sites: map[componentPair]map[componentPair][]InspectionSite{}}
+}
+
 func measureComponents(ctx context.Context, r Inspection, m *model.Model, id string) (ComponentInspection, error) {
 	if r.Scope.Module != m.Module {
 		return ComponentInspection{}, ErrComponentModule
 	}
-	c := componentMeasurement{model: m, owners: map[string]string{}, sites: map[componentPair]map[componentPair][]InspectionSite{}}
+	c := newComponentMeasurement(m)
 	if err := c.assign(r.Packages); err != nil {
 		return ComponentInspection{}, err
 	}
@@ -107,18 +116,28 @@ func measureComponents(ctx context.Context, r Inspection, m *model.Model, id str
 			return ComponentInspection{}, err
 		}
 	}
-	report := ComponentInspection{
-		Query: "components", Version: "1", Scope: r.Scope, Gaps: r.Gaps,
-		TestSupport: append([]string{}, m.TestSupport...),
-		Assignments: c.assignments(),
-		Edges:       c.edges(),
+	ids := make([]string, 0, len(m.Components))
+	for _, component := range m.Components {
+		ids = append(ids, component.ID)
 	}
-	slices.Sort(report.TestSupport)
-	report.Components = componentCouplings(m, report.Edges)
+	report := c.report(r.Scope, r.Gaps, ids)
 	if id != "" {
 		report.selectComponent(id)
 	}
 	return report, nil
+}
+
+// report gives the canonical report of the recorded owners and sites.
+func (c *componentMeasurement) report(scope InspectionScope, gaps, ids []string) ComponentInspection {
+	r := ComponentInspection{
+		Query: "components", Version: "2", Scope: scope, Gaps: gaps,
+		TestSupport: append([]string{}, c.model.TestSupport...),
+		Assignments: c.assignments(),
+	}
+	slices.Sort(r.TestSupport)
+	r.Edges, r.Internal = c.edges()
+	r.Components = componentCouplings(ids, r.Edges)
+	return r
 }
 
 // assign finds the owner of each package except the test support packages.
@@ -165,16 +184,15 @@ func (c *componentMeasurement) addImport(from string, file *string, imp Inspecti
 	if !ok || file == nil || imp.Line == nil || imp.Column == nil {
 		return ErrInspectionIncomplete
 	}
-	components := componentPair{c.owners[from], target}
-	if components.from == components.to {
-		return nil
-	}
+	c.addSite(componentPair{from, imp.Path}, componentPair{c.owners[from], target}, InspectionSite{File: *file, Line: *imp.Line, Column: *imp.Column})
+	return nil
+}
+
+func (c *componentMeasurement) addSite(packages, components componentPair, site InspectionSite) {
 	if c.sites[components] == nil {
 		c.sites[components] = map[componentPair][]InspectionSite{}
 	}
-	packages := componentPair{from, imp.Path}
-	c.sites[components][packages] = append(c.sites[components][packages], InspectionSite{File: *file, Line: *imp.Line, Column: *imp.Column})
-	return nil
+	c.sites[components][packages] = append(c.sites[components][packages], site)
 }
 
 func (c *componentMeasurement) assignments() []ComponentAssignment {
@@ -185,8 +203,9 @@ func (c *componentMeasurement) assignments() []ComponentAssignment {
 	return assignments
 }
 
-func (c *componentMeasurement) edges() []ComponentEdge {
-	edges := []ComponentEdge{}
+// edges separates the dependencies between components from the imports within one.
+func (c *componentMeasurement) edges() (between, within []ComponentEdge) {
+	between, within = []ComponentEdge{}, []ComponentEdge{}
 	for _, pair := range slices.SortedFunc(maps.Keys(c.sites), compareComponentPairs) {
 		edge := ComponentEdge{From: pair.from, To: pair.to}
 		for _, packages := range slices.SortedFunc(maps.Keys(c.sites[pair]), compareComponentPairs) {
@@ -194,29 +213,31 @@ func (c *componentMeasurement) edges() []ComponentEdge {
 			slices.SortFunc(sites, func(a, b InspectionSite) int { return compareSemanticSite(&a, &b) })
 			edge.Imports = append(edge.Imports, ComponentImport{From: packages.from, To: packages.to, Sites: slices.Compact(sites)})
 		}
-		edges = append(edges, edge)
+		if edge.From == edge.To {
+			within = append(within, edge)
+		} else {
+			between = append(between, edge)
+		}
 	}
-	return edges
+	return between, within
 }
 
-// componentCouplings counts the neighbors of every component in the model.
+// componentCouplings counts the neighbors of every listed component.
 // The order of the edges gives sorted neighbor lists.
-func componentCouplings(m *model.Model, edges []ComponentEdge) []ComponentCoupling {
-	rows := make([]ComponentCoupling, 0, len(m.Components))
-	for _, component := range m.Components {
-		row := ComponentCoupling{ID: component.ID, IncomingFrom: []string{}, OutgoingTo: []string{}}
-		for _, e := range edges {
-			if e.To == row.ID {
-				row.IncomingFrom = append(row.IncomingFrom, e.From)
-			}
-			if e.From == row.ID {
-				row.OutgoingTo = append(row.OutgoingTo, e.To)
-			}
-		}
-		row.Incoming, row.Outgoing = len(row.IncomingFrom), len(row.OutgoingTo)
-		rows = append(rows, row)
+func componentCouplings(ids []string, edges []ComponentEdge) []ComponentCoupling {
+	rows := make([]ComponentCoupling, 0, len(ids))
+	index := make(map[string]int, len(ids))
+	for i, id := range slices.Sorted(slices.Values(ids)) {
+		rows = append(rows, ComponentCoupling{ID: id, IncomingFrom: []string{}, OutgoingTo: []string{}})
+		index[id] = i
 	}
-	slices.SortFunc(rows, func(a, b ComponentCoupling) int { return cmp.Compare(a.ID, b.ID) })
+	for _, e := range edges {
+		from, to := &rows[index[e.From]], &rows[index[e.To]]
+		from.OutgoingTo = append(from.OutgoingTo, e.To)
+		from.Outgoing++
+		to.IncomingFrom = append(to.IncomingFrom, e.From)
+		to.Incoming++
+	}
 	return rows
 }
 
@@ -224,5 +245,7 @@ func componentCouplings(m *model.Model, edges []ComponentEdge) []ComponentCoupli
 func (r *ComponentInspection) selectComponent(id string) {
 	r.Component = &id
 	r.Components = slices.DeleteFunc(r.Components, func(c ComponentCoupling) bool { return c.ID != id })
-	r.Edges = slices.DeleteFunc(r.Edges, func(e ComponentEdge) bool { return e.From != id && e.To != id })
+	unrelated := func(e ComponentEdge) bool { return e.From != id && e.To != id }
+	r.Edges = slices.DeleteFunc(r.Edges, unrelated)
+	r.Internal = slices.DeleteFunc(r.Internal, unrelated)
 }

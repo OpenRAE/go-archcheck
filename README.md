@@ -58,7 +58,10 @@ starchart inspect -components
 
 See [Measure component dependencies](docs/check-module.md#measure-component-dependencies).
 
-Path JSON uses version `"2"`.
+To show the changes since a base report, use `starchart inspect -components -base base.json`.
+See [Compare component dependencies](docs/check-module.md#compare-component-dependencies).
+
+The path report and the component report use JSON version `"2"`.
 All other inspection JSON uses version `"1"`.
 All reports include explicit gaps for unknown data.
 

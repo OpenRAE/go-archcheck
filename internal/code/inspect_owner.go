@@ -47,7 +47,7 @@ func inspectionReplacement(mod *packages.Module) string {
 		return "none"
 	}
 	if mod.Replace.Version != "" {
-		return "module"
+		return moduleSetting
 	}
 	return "local"
 }
