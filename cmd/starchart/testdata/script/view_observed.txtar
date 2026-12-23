@@ -1,0 +1,101 @@
+# The observed view loads one build offline, without design records or a token.
+env GOWORK=off
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+exitcode 0 starchart view -observed -format json -path example.com/m/a example.com/m/b
+! stderr .
+stdout '"report_version":2'
+stdout '"scope":"observed"'
+stdout '"build":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":\["goVersion","tags"\]'
+stdout '"owner":"a","findings":\[\],"imports":\[{"to":{"path":"example.com/m/b","variant":"production","forTest":null,"kind":"main"},"module":"example.com/m","file":"a/a_linux.go","line":2,"column":10,"findings":\[{"location":"a/a_linux.go:2","rule":"layer-use","message":".*","fix":".*"}\]}\]'
+stdout '"found":true,"steps":\[{"to":{"path":"example.com/m/b","variant":"production","forTest":null,"kind":"main"},"file":"a/a_linux.go","line":2,"column":10}\]'
+exitcode 0 starchart view -observed
+! stderr .
+stdout 'Observed, Prohibited'
+stdout 'Rule <span class="rule">layer-use</span> at a/a_linux.go:2'
+
+# A pair without a path is a complete result. Another target has other imports.
+exitcode 0 starchart view -observed -path example.com/m/b example.com/m/a
+stdout 'Unreachable in this build.'
+env GOOS=windows
+exitcode 0 starchart view -observed -path example.com/m/a example.com/m/b
+stdout 'Unreachable in this build.'
+! stdout 'Observed, Prohibited'
+env GOOS=linux
+
+# Test variants need -tests and an exact selector.
+exitcode 0 starchart view -observed -tests -format json -path example.com/m/b_test:external:example.com/m/b example.com/m/b
+stdout '"found":true'
+exitcode 2 starchart view -observed -path example.com/m/b_test:external:example.com/m/b example.com/m/b
+! stdout .
+stderr '^starchart view: invalid package selector$'
+
+# Errors give no report.
+exitcode 2 starchart view -tests
+stderr '^starchart view: -tests and -path require -observed$'
+stderr '^usage: starchart view'
+exitcode 2 starchart view -observed -path example.com/m/a
+stderr '^starchart view: -path requires FROM and TO$'
+exitcode 1 starchart view -observed -path example.com/m/missing example.com/m/a
+! stdout .
+stderr '^starchart: observations unavailable: source package not in module inventory$'
+exitcode 1 starchart view -observed -path example.com/m/a example.com/m/missing
+! stdout .
+stderr '^starchart: observations unavailable: target package not in import graph$'
+env GOFLAGS=-overlay=private_marker
+exitcode 1 starchart view -observed
+! stdout .
+stderr '^starchart: observations unavailable: check the Go build and its dependencies$'
+! stderr private_marker
+env GOFLAGS=
+exitcode 1 starchart view -observed -model other.yaml
+! stdout .
+stderr '^starchart: model module does not match go.mod$'
+exitcode 2 starchart view -help
+stderr '^-observed '
+
+-- go.mod --
+module example.com/m
+
+go 1.27.0
+-- a/a_windows.go --
+package a
+-- a/a_linux.go --
+package a
+import _ "example.com/m/b"
+-- b/b.go --
+package b
+-- b/x_test.go --
+package b_test
+import _ "example.com/m/b"
+-- architecture/model.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers: [{id: app, name: App, technology: Go, description: The application.}]
+layers:
+  - {id: a, directory: a, description: A., uses: [], external: []}
+  - {id: b, directory: b, description: B., uses: [], external: []}
+components:
+  - {id: a, containers: [app], description: A., packages: [example.com/m/a], depends_on: [b]}
+  - {id: b, containers: [app], description: B., packages: [example.com/m/b]}
+test_modules: []
+rules: []
+-- other.yaml --
+version: 1
+module: example.com/other
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers: [{id: app, name: App, technology: Go, description: The application.}]
+layers:
+  - {id: a, directory: a, description: A., uses: [], external: []}
+components: []
+test_modules: []
+rules: []

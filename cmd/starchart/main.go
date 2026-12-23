@@ -3,7 +3,7 @@
 // All forms use the module root as the working directory.
 //
 //	starchart [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
-//	starchart view [-model path] [-format html|json]
+//	starchart view [-model path] [-format html|json] [-observed [-tests] [-path FROM TO]]
 //	starchart reserve -repo owner/name -issue N [-designs dir]
 //	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID] | -suggest [-model path]]
 //	starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...
@@ -16,7 +16,10 @@
 // reads a local list of tags and checks each record's design number and issue.
 //
 // The view command writes declared architecture as offline HTML or versioned JSON
-// on stdout. It reads only the model and does not load Go code or design records.
+// on stdout. By default, it reads only the model and does not load Go code or
+// design records. With -observed, it loads one Go build and adds its imports,
+// findings and, with -path, one shortest import path. Findings and an unreachable
+// pair give status 0. Missing evidence gives status 1 and no report.
 //
 // The reserve command uses GH_TOKEN to create a reservation tag in GitHub.
 // The token needs write access to the repository contents.
@@ -106,7 +109,7 @@ func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environ
 		return runSystem(ctx, args[1:], dir, stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "view" {
-		return runView(ctx, args[1:], fsys, stdout, stderr)
+		return runView(ctx, args[1:], fsys, dir, stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "inspect" {
 		return runInspect(ctx, args[1:], fsys, dir, stdout, stderr)
