@@ -47,7 +47,7 @@ starchart inspect -tests -json
 
 Go selects files with the current workspace, target, build flags and cgo settings.
 
-Both commands reject source overlays in the effective `GOFLAGS`, including settings saved with `go env -w`.
+Both commands reject source overlays in the effective `GOFLAGS`, including settings saved with `go env -w` and defaults of the Go installation.
 Inspection also rejects conflicting active module declarations for the same physical root.
 Inspection and ordinary checks reject source links that resolve outside the module.
 
@@ -204,6 +204,49 @@ A high count is not an error. The report sets no limit.
 
 If the command reports `package has no component`, run `starchart` to show the package path.
 See the [component report reference](model.md#component-reports) for the fields and diagnostics.
+
+### Compare component dependencies
+
+Use a base report to see which component dependencies a change adds or removes.
+Use the same Starchart version, Go toolchain and build settings in both checkouts.
+Also use the same workspace and dependency selection, because the command cannot check them.
+
+1. In the base checkout, write the report.
+
+   ```sh
+   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 starchart inspect -components -json > base.json
+   ```
+
+2. Copy `base.json` below the module root of the current checkout. Do not change its format.
+3. In the current checkout, compare the build with the report.
+
+   ```sh
+   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 starchart inspect -components -base base.json
+   ```
+
+Read the `import` lines to find changed code and the `package` lines to find changed owners.
+A `package reassigned` line without an `import` line shows only an ownership change.
+The report then gives `trend=null` for each affected component.
+
+For each new edge, `returnPath found=true` shows that the edge closes a cycle.
+The `return` lines give the path back and its import sites.
+A component cycle does not prove a Go import cycle.
+
+A new cycle gives status `0`, because the report sets no limit.
+
+To explain one current dependency without a base report, use `-edge`.
+
+```sh
+starchart inspect -components -edge api:store
+```
+
+Take the base report from a trusted job. The command cannot prove that its facts are true.
+
+If the command reports `unknown goos`, `unknown goarch` or `unknown cgo`, set `GOOS`, `GOARCH` or `CGO_ENABLED` explicitly.
+See the [comparison reference](model.md#component-comparison) for the other messages.
+
+If the command reports `unknown goVersion`, use a released Go toolchain.
+A development toolchain has no release version.
 
 ## Set up the model
 

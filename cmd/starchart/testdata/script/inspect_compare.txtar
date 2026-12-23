@@ -1,0 +1,195 @@
+# A comparison reads a base report, the model and one production build, without a token.
+env GOWORK=off
+env GOPROXY=off
+env GOTOOLCHAIN=local
+env GH_TOKEN=
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+exitcode 0 starchart inspect -components -json
+! stderr .
+mkdir reports
+cp stdout reports/base.json
+
+# The same code and owners give no change.
+exitcode 0 starchart inspect -components -base reports/base.json
+! stderr .
+cmpenv stdout same.txt
+
+# An ownership change alone gives no changed import and no trend.
+cp architecture/model.yaml good.yaml
+cp moved.yaml architecture/model.yaml
+exitcode 0 starchart inspect -components -base reports/base.json
+! stderr .
+cmpenv stdout ownership.txt
+! stdout '^import '
+cp good.yaml architecture/model.yaml
+
+# A new import closes a cycle between components, although Go permits it.
+cp cycle.txt internal/store/store.go
+exitcode 0 starchart inspect -components -base reports/base.json
+! stderr .
+cmpenv stdout cycle-report.txt
+exitcode 0 starchart inspect -base reports/base.json -json -components
+! stderr .
+cmpenv stdout cycle.json
+
+# The edge query needs no base report and gives the same return path.
+exitcode 0 starchart inspect -components -edge store:api
+! stderr .
+cmpenv stdout edge.txt
+exitcode 1 starchart inspect -components -edge store:alone
+! stdout .
+cmp stderr no-edge.txt
+
+# Each unusable base report has its own message.
+exitcode 0 starchart inspect -components -component api -json
+cp stdout filtered.json
+exitcode 1 starchart inspect -components -base filtered.json
+! stdout .
+cmp stderr filtered.txt
+exitcode 0 starchart inspect -path -json example.com/m/internal/api example.com/m/internal/store
+cp stdout path.json
+exitcode 1 starchart inspect -components -base path.json
+! stdout .
+cmp stderr version.txt
+exitcode 1 starchart inspect -components -base private-marker.json
+! stdout .
+cmp stderr absent.txt
+cp go.mod reports/private-marker.json
+exitcode 1 starchart inspect -components -base reports/private-marker.json
+! stdout .
+cmp stderr malformed.txt
+
+# Different or unknown settings of the current build stop the comparison.
+env GOARCH=arm64
+exitcode 1 starchart inspect -components -base reports/base.json
+! stdout .
+cmp stderr target.txt
+env GOARCH=
+exitcode 1 starchart inspect -components -base reports/base.json
+! stdout .
+cmp stderr unknown.txt
+env GOARCH=amd64
+env GOFLAGS=-tags=private-marker
+exitcode 1 starchart inspect -components -base reports/base.json
+! stdout .
+cmp stderr tags.txt
+
+-- go.mod --
+module example.com/m
+
+go 1.27.0
+-- architecture/model.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: alone, containers: [app], description: No dependencies., packages: [example.com/m/internal/alone]}
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/api, example.com/m/internal/api/types, example.com/m/internal/shared]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store]}
+test_modules: []
+rules: []
+-- moved.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: alone, containers: [app], description: No dependencies., packages: [example.com/m/internal/alone]}
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/api, example.com/m/internal/api/types]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store, example.com/m/internal/shared]}
+test_modules: []
+rules: []
+-- internal/alone/alone.go --
+package alone
+-- internal/shared/shared.go --
+package shared
+-- internal/api/types/types.go --
+package types
+-- internal/api/api.go --
+package api
+
+import (
+	_ "example.com/m/internal/shared"
+	_ "example.com/m/internal/store"
+)
+-- internal/store/store.go --
+package store
+-- cycle.txt --
+package store
+
+import _ "example.com/m/internal/api/types"
+-- no-edge.txt --
+starchart inspect: component dependency not found
+-- filtered.txt --
+starchart inspect: base report is incomplete: component filter
+-- version.txt --
+starchart inspect: base report is incompatible: not component report version 2
+-- absent.txt --
+starchart inspect: cannot read base report
+-- malformed.txt --
+starchart inspect: base report is malformed; write it again with starchart inspect -components -json
+-- target.txt --
+starchart inspect: base report is incompatible: different goarch
+-- unknown.txt --
+starchart inspect: current report is incomplete: unknown goarch
+-- tags.txt --
+starchart inspect: base report is incompatible: different tags
+-- same.txt --
+query "component-comparison" version="1"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=false
+gaps []
+testSupport []
+-- ownership.txt --
+query "component-comparison" version="1"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=false
+gaps []
+testSupport []
+package reassigned "example.com/m/internal/shared" from="api" to="store"
+component "api" base={"incoming":0,"outgoing":1} current={"incoming":0,"outgoing":1} trend=null ownershipChanged=true incomingAdded=[] incomingRemoved=[] outgoingAdded=[] outgoingRemoved=[]
+component "store" base={"incoming":1,"outgoing":0} current={"incoming":1,"outgoing":0} trend=null ownershipChanged=true incomingAdded=[] incomingRemoved=[] outgoingAdded=[] outgoingRemoved=[]
+-- cycle-report.txt --
+query "component-comparison" version="1"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=false
+gaps []
+testSupport []
+import added "example.com/m/internal/store" "example.com/m/internal/api/types"
+    site "internal/store/store.go":3:10
+edge added "store" "api"
+  import "example.com/m/internal/store" "example.com/m/internal/api/types"
+    site "internal/store/store.go":3:10
+returnPath found=true
+return "api" "store"
+  import "example.com/m/internal/api" "example.com/m/internal/store"
+    site "internal/api/api.go":5:4
+component "api" base={"incoming":0,"outgoing":1} current={"incoming":1,"outgoing":1} trend={"incoming":1,"outgoing":0} ownershipChanged=false incomingAdded=["store"] incomingRemoved=[] outgoingAdded=[] outgoingRemoved=[]
+component "store" base={"incoming":1,"outgoing":0} current={"incoming":1,"outgoing":1} trend={"incoming":0,"outgoing":1} ownershipChanged=false incomingAdded=[] incomingRemoved=[] outgoingAdded=["api"] outgoingRemoved=[]
+-- edge.txt --
+query "component-edge" version="1"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=false
+gaps []
+testSupport []
+edge "store" "api"
+  import "example.com/m/internal/store" "example.com/m/internal/api/types"
+    site "internal/store/store.go":3:10
+returnPath found=true
+return "api" "store"
+  import "example.com/m/internal/api" "example.com/m/internal/store"
+    site "internal/api/api.go":5:4
+-- cycle.json --
+{"query":"component-comparison","version":"1","scope":{"module":"example.com/m","goVersion":"$GOVERSION","goos":"linux","goarch":"amd64","tags":[],"cgo":false,"tests":false},"gaps":[],"testSupport":[],"packages":{"added":[],"removed":[],"reassigned":[]},"imports":{"added":[{"from":"example.com/m/internal/store","to":"example.com/m/internal/api/types","sites":[{"file":"internal/store/store.go","line":3,"column":10}]}],"removed":[]},"edges":{"added":[{"edge":{"from":"store","to":"api","imports":[{"from":"example.com/m/internal/store","to":"example.com/m/internal/api/types","sites":[{"file":"internal/store/store.go","line":3,"column":10}]}]},"returnPath":[{"from":"api","to":"store","imports":[{"from":"example.com/m/internal/api","to":"example.com/m/internal/store","sites":[{"file":"internal/api/api.go","line":5,"column":4}]}]}]}],"removed":[]},"components":[{"id":"api","base":{"incoming":0,"outgoing":1},"current":{"incoming":1,"outgoing":1},"trend":{"incoming":1,"outgoing":0},"ownershipChanged":false,"incoming":{"added":["store"],"removed":[]},"outgoing":{"added":[],"removed":[]}},{"id":"store","base":{"incoming":1,"outgoing":0},"current":{"incoming":1,"outgoing":1},"trend":{"incoming":0,"outgoing":1},"ownershipChanged":false,"incoming":{"added":[],"removed":[]},"outgoing":{"added":["api"],"removed":[]}}]}

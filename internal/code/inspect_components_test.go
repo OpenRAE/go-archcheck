@@ -3,6 +3,7 @@ package code
 import (
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -75,6 +76,12 @@ func wantComponents() ([]ComponentAssignment, []ComponentCoupling, []ComponentEd
 	return assignments, rows, edges
 }
 
+// wantInternal is the hand-counted list of imports within one component of componentFixture.
+func wantInternal() []ComponentEdge {
+	const m = "example.com/m/"
+	return []ComponentEdge{{From: "a", To: "a", Imports: []ComponentImport{{From: m + "a", To: m + "a/x", Sites: componentSites("a/a.go", [2]int{2, 63})}}}}
+}
+
 func TestComponentMeasurement(t *testing.T) {
 	dir, m := componentFixture(t), componentModel()
 	t.Setenv("GOOS", "linux")
@@ -85,11 +92,11 @@ func TestComponentMeasurement(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := ComponentInspection{
-		Query: "components", Version: "1",
-		Scope:       InspectionScope{Module: "example.com/m", GOOS: new("linux"), GOARCH: new("amd64"), Cgo: new(false)},
-		Gaps:        []string{"goVersion", "tags"},
+		Query: "components", Version: "2",
+		Scope:       InspectionScope{Module: "example.com/m", GoVersion: new(runtime.Version()), GOOS: new("linux"), GOARCH: new("amd64"), Tags: []string{}, Cgo: new(false)},
+		Gaps:        []string{},
 		TestSupport: []string{"example.com/m/kit", "example.com/m/testkit/..."},
-		Assignments: assignments, Components: rows, Edges: edges,
+		Assignments: assignments, Components: rows, Edges: edges, Internal: wantInternal(),
 	}
 	if diff := cmp.Diff(want, r); diff != "" {
 		t.Error(diff)
@@ -102,6 +109,7 @@ func TestComponentMeasurement(t *testing.T) {
 	want.Component = new("b")
 	want.Components = rows[1:2]
 	want.Edges = []ComponentEdge{edges[0], edges[2], edges[3]}
+	want.Internal = []ComponentEdge{}
 	r, err = InspectComponents(t.Context(), dir, m, "b")
 	if err != nil {
 		t.Fatal(err)

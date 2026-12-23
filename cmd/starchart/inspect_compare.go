@@ -1,0 +1,132 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+
+	"github.com/autarchy-ai/starchart/internal/code"
+	"github.com/autarchy-ai/starchart/internal/model"
+)
+
+const (
+	errBaseRead  code.ComparisonError = "cannot read base report"
+	errBaseLimit code.ComparisonError = "base report exceeds 8 MiB"
+)
+
+// readComponentBase opens only the named regular file below the module root.
+func readComponentBase(ctx context.Context, dir, name string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, errBaseRead
+	}
+	defer func() { _ = root.Close() }()
+	data, err := (&systemReader{root: root}).read(ctx, name, model.ReportLimit)
+	switch {
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case inputRule(err, "") == model.RuleResourceLimit:
+		return nil, errBaseLimit
+	case err != nil:
+		return nil, errBaseRead
+	}
+	return data, nil
+}
+
+func renderComparison(w io.Writer, r code.ComponentComparison, jsonOutput bool) error {
+	if jsonOutput {
+		return json.NewEncoder(w).Encode(r)
+	}
+	if err := renderComparisonHeader(w, r.Query, r.Version, r.Scope, r.Gaps, r.TestSupport); err != nil {
+		return err
+	}
+	if err := renderPackageChanges(w, r.Packages); err != nil {
+		return err
+	}
+	if err := renderImportChanges(w, r.Imports); err != nil {
+		return err
+	}
+	for _, e := range r.Edges.Added {
+		if err := renderExplainedEdge(w, "edge added", e); err != nil {
+			return err
+		}
+	}
+	for _, e := range r.Edges.Removed {
+		if err := renderComponentEdge(w, "edge removed", e); err != nil {
+			return err
+		}
+	}
+	for _, c := range r.Components {
+		if err := inspectionLine(w, "component %s base=%s current=%s trend=%s ownershipChanged=%s incomingAdded=%s incomingRemoved=%s outgoingAdded=%s outgoingRemoved=%s\n",
+			c.ID, c.Base, c.Current, c.Trend, c.OwnershipChanged, c.Incoming.Added, c.Incoming.Removed, c.Outgoing.Added, c.Outgoing.Removed); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func renderComparisonHeader(w io.Writer, query, version string, scope code.InspectionScope, gaps, testSupport []string) error {
+	if err := renderSemanticHeader(w, query, version, scope, gaps); err != nil {
+		return err
+	}
+	return inspectionLine(w, "testSupport %s\n", testSupport)
+}
+
+func renderPackageChanges(w io.Writer, p code.PackageChanges) error {
+	for _, a := range p.Added {
+		if err := inspectionLine(w, "package added %s %s\n", a.Package, a.Component); err != nil {
+			return err
+		}
+	}
+	for _, a := range p.Removed {
+		if err := inspectionLine(w, "package removed %s %s\n", a.Package, a.Component); err != nil {
+			return err
+		}
+	}
+	for _, a := range p.Reassigned {
+		if err := inspectionLine(w, "package reassigned %s from=%s to=%s\n", a.Package, a.From, a.To); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func renderImportChanges(w io.Writer, changes code.ImportChanges) error {
+	for _, imp := range changes.Added {
+		if err := renderComponentImport(w, "import added", imp); err != nil {
+			return err
+		}
+	}
+	for _, imp := range changes.Removed {
+		if err := renderComponentImport(w, "import removed", imp); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func renderExplainedEdge(w io.Writer, label string, e code.ExplainedEdge) error {
+	if err := renderComponentEdge(w, label, e.Edge); err != nil {
+		return err
+	}
+	if err := inspectionLine(w, "returnPath found=%s\n", len(e.ReturnPath) > 0); err != nil {
+		return err
+	}
+	for _, step := range e.ReturnPath {
+		if err := renderComponentEdge(w, "return", step); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func renderExplanation(w io.Writer, r code.ComponentExplanation, jsonOutput bool) error {
+	if jsonOutput {
+		return json.NewEncoder(w).Encode(r)
+	}
+	if err := renderComparisonHeader(w, r.Query, r.Version, r.Scope, r.Gaps, r.TestSupport); err != nil {
+		return err
+	}
+	return renderExplainedEdge(w, "edge", code.ExplainedEdge{Edge: r.Edge, ReturnPath: r.ReturnPath})
+}

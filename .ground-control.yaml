@@ -10,6 +10,7 @@ workflow:
   precommit_command: mise exec -- uv run --locked --no-build pre-commit run --hook-stage pre-commit
   codex_review:
     pre_push_cap: 1
+    parallel: 2
   pr_title:
     types: [feat, fix, docs, chore, refactor, test, build, ci, perf, style, revert]
     require_scope: false

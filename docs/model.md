@@ -123,7 +123,7 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
 starchart view [-model path] [-format html|json]
 starchart reserve -repo owner/name -issue N [-designs dir]
-starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID]]
+starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO]]
 ```
 
 All forms use the module root as the working directory.
@@ -151,7 +151,7 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 
 ## Inspection
 
-`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID]]` reads one active build without design records.
+`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO]]` reads one active build without design records.
 Only `-components` reads an architecture model.
 
 It preserves the build environment and disables external package drivers.
@@ -160,13 +160,15 @@ It does not combine files from other targets as the ordinary checker does.
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-tests` | `false` | Include separate test variants. |
-| `-json` | `false` | Write compact JSON: version `"2"` for `-path`, or version `"1"` for all other reports. |
+| `-json` | `false` | Write compact JSON. Path and component reports have version `"2"`. All other reports have version `"1"`. |
 | `-symbol` | Empty | Select a declaration and its uses in this module. |
 | `-type` | Empty | Select the type for an interface check. Requires `-interface`. |
 | `-interface` | Empty | Select the interface for `-type`. |
 | `-path` | `false` | Show one shortest directed import path with a source site for each step. Requires two selectors. |
 | `-components` | `false` | Count the direct component dependencies of the production build. |
 | `-component` | Empty | Show one component and its edges. Requires `-components` and a component ID from the model. |
+| `-base` | Empty | Show the changes since the component report in this file. Requires `-components`. |
+| `-edge` | Empty | Show one component dependency and its return path. Requires `-components` and `FROM:TO`. |
 
 All four Boolean flags accept explicit values.
 All flags accept any order, one or two hyphens, and repetition.
@@ -177,7 +179,8 @@ Without `-path`, no operands are valid.
 With `-path`, exactly two operands are required after the flags.
 
 The command rejects `-path` with `-symbol`, `-type` or `-interface` before the load.
-It also rejects `-components` with `-tests` or another query, and an empty `-component` value.
+It also rejects `-components` with `-tests` or another query.
+Only one of `-component`, `-base` and `-edge` is valid, and none of them permits an empty value.
 
 `-h` and `-help` write help to standard error and give status `2`.
 
@@ -199,7 +202,7 @@ The JSON version is independent of the model version.
 | File | `path`, `imports`. |
 | Import | `path`, `kind`, `module`, `replacement`, `line`, `column`. |
 
-`goVersion` and `tags` are unknown.
+`goVersion` and `tags` are unknown, except in [component reports](#component-reports).
 `goos` and `goarch` report only validated explicit environment settings after a successful load.
 `cgo` reports an explicit `CGO_ENABLED` value of `0` or `1`, or a selected source import of `C`.
 
@@ -224,7 +227,7 @@ Lines and byte columns start at one and ignore `//line` directives.
 
 Source links that resolve outside the module stop inspection and ordinary checks.
 
-Both commands reject source overlays in the effective `GOFLAGS`, including settings saved with `go env -w`.
+Both commands reject source overlays in the effective `GOFLAGS`, including settings saved with `go env -w` and defaults of the Go installation.
 Inspection also rejects conflicting active module declarations for the same physical root.
 
 Test-only directories have no production entry.
@@ -513,14 +516,24 @@ Empty collections are arrays.
 
 | Report element | Fields |
 | --- | --- |
-| Report | `query` (`"components"`), `version` (`"1"`), `scope`, `gaps`, `testSupport`, `component`, `assignments`, `components`, `edges`. |
+| Report | `query` (`"components"`), `version` (`"2"`), `scope`, `gaps`, `testSupport`, `component`, `assignments`, `components`, `edges`, `internal`. |
 | Assignment | `package`, `component`. |
 | Component | `id`, `incoming`, `outgoing`, `incomingFrom`, `outgoingTo`. |
-| Edge | `from`, `to`, `imports`. |
+| Edge, internal item | `from`, `to`, `imports`. |
 | Package import | `from`, `to`, `sites`. |
 | Site | `file`, `line`, `column`. |
 
-`scope` and `gaps` have the same meaning as in the inventory.
+`internal` gives the imports between packages of one component.
+These imports do not change a count, and text omits them.
+
+`scope` and `gaps` have the same meaning as in the inventory, with evidence for two more settings.
+
+- `goVersion` is the version in the `VERSION` file of the selected Go installation.
+- `tags` is the sorted `-tags` list of the effective `GOFLAGS`.
+
+Some settings add other build tags, so `tags` is unknown with them.
+These settings are `-race`, `-msan`, `-asan`, `-compiler`, `GOEXPERIMENT`, `GOFIPS140` and architecture levels such as `GOAMD64`.
+
 `testSupport` gives the `test_support` patterns of the model.
 The report field `component` gives the selected ID, or `null` without a filter.
 
@@ -543,7 +556,60 @@ The [load, cancellation and write errors](#import-path-reports) also apply.
 If the model breaks a rule, the command prints the same findings as `starchart`.
 
 The report shows package names, file names and ownership, so control access to it.
-The [inspection design](../architecture/inspection.md#component-report-version-1) defines the complete contract.
+The [inspection design](../architecture/inspection.md#component-report-version-2) defines the complete contract.
+
+### Component comparison
+
+`-base FILE` compares the current build with the unchanged JSON output of `starchart inspect -components -json`.
+
+`FILE` must be a regular file of at most 8 MiB below the current directory.
+The command rejects symbolic links.
+
+The file name must be a relative path with forward slashes.
+Each part of the name has only letters, digits, `_`, `.` and `-`.
+
+JSON fields are mandatory and have the order below.
+
+| Report element | Fields |
+| --- | --- |
+| Report | `query` (`"component-comparison"`), `version` (`"1"`), `scope`, `gaps`, `testSupport`, `packages`, `imports`, `edges`, `components`. |
+| Packages | `added`, `removed` with `package` and `component`. `reassigned` with `package`, `from` and `to`. |
+| Imports | `added`, `removed` with package imports. |
+| Edges | `added` with `edge` and `returnPath`. `removed` with edges. |
+| Component | `id`, `base`, `current`, `trend`, `ownershipChanged`, `incoming`, `outgoing`. |
+| Base, current, trend | `incoming`, `outgoing`. |
+| Incoming, outgoing | `added`, `removed` with component IDs. |
+
+`imports` compares package pairs without their owners.
+A moved import line, or one more import of the same package, is not a change.
+
+`returnPath` is a shortest path of edges from the target of a new edge back to its source.
+Between equal paths, the first sequence of component IDs applies.
+An empty list means that the edge closes no cycle.
+
+`components` has only components with a changed neighbor, an ownership change or an absent side.
+`trend` is the difference of the counts.
+It is `null` if a component is absent from one report, or if a changed package owner affects its counts.
+
+`-edge FROM:TO` gives the report `component-edge` with version `"1"`.
+Its fields are `query`, `version`, `scope`, `gaps`, `testSupport`, `edge` and `returnPath`.
+
+Each of these conditions gives status `1` and no report, in addition to the conditions for component reports.
+
+| Condition | Message |
+| --- | --- |
+| Base file that the command cannot read or does not permit | `cannot read base report` |
+| Base file larger than 8 MiB | `base report exceeds 8 MiB` |
+| Changed, damaged or inconsistent base report | `base report is malformed; write it again with starchart inspect -components -json` |
+| Other report or version | `base report is incompatible: not component report version 2` |
+| Base report with a filter | `base report is incomplete: component filter` |
+| Unknown setting in the base report | `base report is incomplete: unknown` and the field name |
+| Unknown setting in the current build | `current report is incomplete: unknown` and the field name |
+| Other missing evidence | `base report is incomplete: evidence gap` or `current report is incomplete: evidence gap` |
+| Different setting | `base report is incompatible: different` and the field name |
+| No dependency between the components of `-edge` | `component dependency not found` |
+
+The [comparison design](../architecture/component-comparison.md) defines the complete contract.
 
 ## View command
 
