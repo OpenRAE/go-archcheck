@@ -32,14 +32,15 @@ type frontMatter struct {
 // Fixes of the record findings.
 const (
 	recordFix      = "Name the record NNNN-slug.md, and start it with front matter that states its design number, its issue and its title."
-	reservationFix = "Reserve the design number for the issue of the record with starchart reserve, and fetch the reservation tags before the check."
+	reservationFix = "Use the issue number as the design number. If the project reserves numbers, use starchart reserve and fetch the tags before the check."
 )
 
 // Check returns the defects of the design records in dir of fsys. Each
 // record is a Markdown file that starts with front matter between two "---"
 // lines, with its number, its issue and its title. With reservations that
-// are not nil, each record with valid front matter also needs a reservation
-// of its number for its issue; ParseReservations reads them.
+// are not nil, each record with valid front matter also needs the number of
+// its issue or a reservation of its number for its issue; ParseReservations
+// reads them.
 func Check(fsys fs.FS, dir string, reservations map[int]int) ([]finding.Finding, error) {
 	names, err := Names(fsys, dir)
 	if err != nil {
