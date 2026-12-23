@@ -547,3 +547,9 @@ Trust the selected file location.
 
 Large models and buffered output can exhaust host memory.
 Host resource limits apply.
+
+## System interface checks
+
+Each module keeps its own model and check result.
+Use [the system command](check-system.md) to compare reports from separate units.
+A system permission cannot suppress a local finding.

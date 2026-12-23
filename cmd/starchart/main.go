@@ -6,6 +6,7 @@
 //	starchart view [-model path] [-format html|json]
 //	starchart reserve -repo owner/name -issue N [-designs dir]
 //	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]
+//	starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...
 //
 // The command checks the model, design records, and Go packages. The
 // -code=false flag skips the package check. The -base-model and -base-designs
@@ -91,6 +92,9 @@ type environment struct {
 // returns its exit status. A failed write to the output streams has no
 // recovery, so the exit status alone reports it.
 func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environment, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "system" {
+		return runSystem(ctx, args[1:], dir, stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "view" {
 		return runView(ctx, args[1:], fsys, stdout, stderr)
 	}
@@ -135,6 +139,7 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 		_, _ = fmt.Fprintln(stderr, viewUsage)
 		_, _ = fmt.Fprintln(stderr, reserveUsage)
 		_, _ = fmt.Fprintln(stderr, inspectUsage)
+		_, _ = fmt.Fprintln(stderr, "usage: starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...")
 		flags.PrintDefaults()
 	}
 	flags.StringVar(&opts.model, "model", "architecture/model.yaml", "the path of the architecture model")
@@ -151,6 +156,7 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 		_, _ = fmt.Fprintln(stderr, reserveUsage)
 		_, _ = fmt.Fprintln(stderr, viewUsage)
 		_, _ = fmt.Fprintln(stderr, inspectUsage)
+		_, _ = fmt.Fprintln(stderr, "usage: starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...")
 		return options{}, false
 	}
 	return opts, true

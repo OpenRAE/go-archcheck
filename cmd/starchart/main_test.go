@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -251,7 +252,7 @@ func TestBaseNames(t *testing.T) {
 
 func writeFile(t *testing.T, name, content string) {
 	t.Helper()
-	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(name, []byte(content), 0o600); err != nil { // #nosec G703 -- Test callers supply fixture paths under t.TempDir.
 		t.Fatalf("write %s: %v", name, err)
 	}
 }
@@ -282,11 +283,57 @@ func TestRunCodeLoadError(t *testing.T) {
 	}
 }
 
+func TestMainHelpListsSubcommands(t *testing.T) {
+	status, _, stderr := runCommand(t, []string{"-h"}, nil)
+	if status != 2 {
+		t.Fatalf("main help status = %d, want 2", status)
+	}
+	for _, command := range []string{"inspect", "view", "system", "reserve"} {
+		if !strings.Contains(stderr, "starchart "+command) {
+			t.Errorf("main help omitted %s: %s", command, stderr)
+		}
+	}
+}
+
 func TestMainHelpIncludesReports(t *testing.T) {
 	for _, args := range [][]string{{"-h"}, {"-help"}, {"extra"}, {"-base-model", "base.yaml"}, {"-unknown"}} {
 		status, out, stderr := runCommand(t, args, nil)
-		if status != 2 || out != "" || !strings.Contains(stderr, viewUsage) || !strings.Contains(stderr, inspectUsage) || !strings.Contains(stderr, reserveUsage) {
+		if status != 2 || out != "" || !strings.Contains(stderr, viewUsage) || !strings.Contains(stderr, inspectUsage) || !strings.Contains(stderr, reserveUsage) || !strings.Contains(stderr, "usage: starchart system -model FILE") {
 			t.Fatalf("%v: %d %q %q", args, status, out, stderr)
 		}
+	}
+}
+
+type moduleErrorWriter struct{}
+
+func (moduleErrorWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+type shortSuccessWriter struct{}
+
+func (shortSuccessWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
+
+func TestMainModuleSuccessWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		out  io.Writer
+		want int
+	}{
+		{name: "successful write", out: io.Discard, want: 0},
+		{name: "write error", out: moduleErrorWriter{}, want: 1},
+		{name: "short write", out: shortSuccessWriter{}, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			fsys := fstest.MapFS{"architecture/model.yaml": {Data: []byte(fixtureModel)}, "architecture/designs/0001-start.md": {Data: []byte(fixtureRecord)}}
+			if got := run(t.Context(), []string{"-code=false"}, fsys, ".", environment{}, tc.out, &stderr); got != tc.want {
+				t.Errorf("run() = %d, want %d", got, tc.want)
+			}
+			if tc.want == 0 && stderr.Len() != 0 {
+				t.Errorf("unexpected diagnostic: %s", stderr.String())
+			}
+			if tc.want == 1 && !strings.Contains(stderr.String(), "write output") {
+				t.Errorf("missing write diagnostic: %s", stderr.String())
+			}
+		})
 	}
 }

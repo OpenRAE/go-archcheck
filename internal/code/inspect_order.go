@@ -87,7 +87,7 @@ func fileGaps(files []InspectionFile, scope *InspectionScope, gaps map[string]bo
 			if imp.Kind == "cgo" {
 				scope.Cgo = new(true)
 			}
-			if imp.Kind == "unknown" {
+			if imp.Kind == unknownImportKind {
 				gaps["module"] = true
 			}
 		}

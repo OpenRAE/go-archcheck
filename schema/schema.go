@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"golang.org/x/text/language"
@@ -24,6 +25,46 @@ import (
 //
 //go:embed model.schema.json
 var modelSchema []byte
+
+//go:embed system.schema.json
+var systemSchema []byte
+
+//go:embed import-report.schema.json
+var importReportSchema []byte
+
+// Cached schemas are immutable after compilation and safe for concurrent validation.
+//
+//nolint:gochecknoglobals // Compile each embedded schema once for the process.
+var moduleCompiled = sync.OnceValues(func() (*jsonschema.Schema, error) { return compile(modelSchema) })
+
+//nolint:gochecknoglobals // Compile each embedded schema once for the process.
+var systemCompiled = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	return compileAt(systemSchema, "https://github.com/autarchy-ai/starchart/schema/system.schema.json")
+})
+
+//nolint:gochecknoglobals // Compile each embedded schema once for the process.
+var reportCompiled = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	return compileAt(importReportSchema, "https://github.com/autarchy-ai/starchart/schema/import-report.schema.json")
+})
+
+// ValidateSystem validates the separate system document.
+func ValidateSystem(document any) ([]Violation, error) {
+	return validateCached(document, systemCompiled)
+}
+
+// ValidateImportReport validates a versioned import report.
+func ValidateImportReport(document any) ([]Violation, error) {
+	return validateCached(document, reportCompiled)
+}
+
+// ValidateResolution reuses the report selection contract for CI bindings.
+func ValidateResolution(document any) ([]Violation, error) {
+	sch, err := reportCompiled()
+	if err != nil {
+		return nil, err
+	}
+	return validate(document, sch.Properties["imports"].Items2020.Properties["resolution"])
+}
 
 // id is the identifier of the schema, as its $id states.
 const id = "https://github.com/autarchy-ai/starchart/schema/model.schema.json"
@@ -41,11 +82,9 @@ type Violation struct {
 // the result of decoding a YAML or JSON model into maps with string keys,
 // slices and scalars. Validate returns the violations in JSON pointer order, or
 // an error when the document has a value that JSON cannot hold.
-func Validate(document any) ([]Violation, error) {
-	sch, err := compile(modelSchema)
-	if err != nil {
-		return nil, err
-	}
+func Validate(document any) ([]Violation, error) { return validateCached(document, moduleCompiled) }
+
+func validate(document any, sch *jsonschema.Schema) ([]Violation, error) {
 	data, err := json.Marshal(document)
 	if err != nil {
 		return nil, fmt.Errorf("convert the model to JSON: %w", err)
@@ -68,15 +107,20 @@ func Validate(document any) ([]Violation, error) {
 // compile compiles the schema in data under the identifier of the model
 // schema.
 func compile(data []byte) (*jsonschema.Schema, error) {
+	return compileAt(data, id)
+}
+
+func compileAt(data []byte, identifier string) (*jsonschema.Schema, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("read the model schema: %w", err)
 	}
 	c := jsonschema.NewCompiler()
-	if err = c.AddResource(id, doc); err != nil {
+	c.UseLoader(offlineLoader{})
+	if err = c.AddResource(identifier, doc); err != nil {
 		return nil, fmt.Errorf("add the model schema: %w", err)
 	}
-	sch, err := c.Compile(id)
+	sch, err := c.Compile(identifier)
 	if err != nil {
 		return nil, fmt.Errorf("compile the model schema: %w", err)
 	}
@@ -97,4 +141,19 @@ func collect(e *jsonschema.ValidationError, p *message.Printer, violations *[]Vi
 		location = "/" + strings.Join(e.InstanceLocation, "/")
 	}
 	*violations = append(*violations, Violation{Location: location, Message: e.ErrorKind.LocalizedString(p)})
+}
+
+// offlineLoader forbids file and network resolution outside embedded resources.
+type offlineLoader struct{}
+
+func (offlineLoader) Load(string) (any, error) {
+	return nil, errors.New("external schema loading is disabled")
+}
+
+func validateCached(document any, compiled func() (*jsonschema.Schema, error)) ([]Violation, error) {
+	sch, err := compiled()
+	if err != nil {
+		return nil, err
+	}
+	return validate(document, sch)
 }

@@ -267,3 +267,9 @@ Run the checker with that file. This command needs no GitHub token.
 ```sh
 starchart -reservations reservations.txt
 ```
+
+## System interface checks
+
+Each module keeps its own model and check result.
+Use [the system command](check-system.md) to compare reports from separate units.
+A system permission cannot suppress a local finding.

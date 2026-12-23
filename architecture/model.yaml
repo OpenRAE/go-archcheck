@@ -5,7 +5,7 @@ module: github.com/autarchy-ai/starchart
 system:
   id: starchart
   name: Starchart
-  description: Checks a Go module against its architecture model and its design records. Shows the declared architecture and the packages and imports of one Go build.
+  description: Checks Go module architecture, design records and system interface permissions. Shows the declared architecture and the packages and imports of one Go build.
 
 people:
   - id: developer
@@ -43,12 +43,12 @@ containers:
 layers:
   - id: command
     directory: cmd/starchart
-    description: The starchart main package for checks, package inspection, design number reservations and local architecture reports.
+    description: Reads flags and files, runs module and system checks, prints results and inspection reports, reserves design numbers and renders local architecture reports.
     uses: [code, record, model, finding]
     external: []
   - id: code
     directory: internal/code
-    description: Loads Go packages for model checks and for inspection of one build.
+    description: Loads Go packages for model checks and inspection of one build. Compares local import reports with system permissions.
     uses: [model, finding]
     external:
       - path: golang.org/x/tools/go/packages
@@ -66,7 +66,7 @@ layers:
         reason: Encodes model structures for the comparison of two models.
   - id: model
     directory: internal/model
-    description: Reads an architecture model and checks the rules that its schema cannot express.
+    description: Reads models and import reports and checks their semantic rules.
     uses: [schema, finding]
     external:
       - path: go.yaml.in/yaml/v3
@@ -75,7 +75,7 @@ layers:
         reason: Validates module and import paths.
   - id: schema
     directory: schema
-    description: The JSON schema of the model format and the validation of a model against it.
+    description: Validates module models, system models and import reports against their JSON schemas.
     uses: []
     external:
       - path: github.com/santhosh-tekuri/jsonschema/v6
@@ -93,12 +93,12 @@ layers:
 components:
   - id: command
     containers: [checker]
-    description: Reads the flags, prints findings and inspection reports, reserves design numbers and renders linked HTML or JSON from the model.
+    description: Reads flags and files, runs module and system checks, prints findings and inspection reports, reserves design numbers and renders linked HTML or JSON from the model.
     packages: [github.com/autarchy-ai/starchart/cmd/starchart]
     depends_on: [code, record, model, finding]
   - id: code
     containers: [checker]
-    description: Loads Go packages for model checks. Gives inventory, declaration, type and shortest import path evidence for one build.
+    description: Loads Go packages for model checks. Gives inventory, declaration, type and shortest import path evidence for one build, and compares local import reports with system permissions.
     packages: [github.com/autarchy-ai/starchart/internal/code]
     depends_on: [model, finding]
     modules: [golang.org/x/tools, golang.org/x/mod]
@@ -110,13 +110,13 @@ components:
     modules: [go.yaml.in/yaml/v3]
   - id: model
     containers: [checker]
-    description: Reads a model and checks its semantic rules.
+    description: Reads models and import reports and checks their semantic rules.
     packages: [github.com/autarchy-ai/starchart/internal/model]
     depends_on: [schema, finding]
     modules: [go.yaml.in/yaml/v3, golang.org/x/mod]
   - id: schema
     containers: [checker]
-    description: Validates a model against the JSON schema of the format.
+    description: Validates module models, system models and import reports against their JSON schemas.
     packages: [github.com/autarchy-ai/starchart/schema]
     depends_on: []
     modules: [github.com/santhosh-tekuri/jsonschema/v6, golang.org/x/text]

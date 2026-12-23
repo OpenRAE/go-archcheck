@@ -1,0 +1,20 @@
+{
+  "version": "1",
+  "producer": {
+    "name": "inventory",
+    "version": "0.1.0"
+  },
+  "unit": "python",
+  "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "scope": {
+    "language": "python",
+    "interpreter": "3.14.0",
+    "platform": "linux",
+    "tests": true
+  },
+  "coverage": {
+    "status": "complete",
+    "gaps": []
+  },
+  "imports": []
+}

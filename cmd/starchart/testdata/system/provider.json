@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "producer": {
+    "name": "inventory",
+    "version": "0.1.0"
+  },
+  "unit": "stock",
+  "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "scope": {
+    "language": "go",
+    "goos": "linux",
+    "goarch": "amd64",
+    "tags": [],
+    "cgo": false,
+    "tests": true
+  },
+  "coverage": {
+    "status": "complete",
+    "gaps": []
+  },
+  "imports": []
+}

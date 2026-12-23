@@ -1,4 +1,5 @@
-// Package model reads and validates an architecture model.
+// Package model reads and validates module models, system policies and import reports.
+// System policies keep cross-unit permissions separate from local module checks.
 //
 // A model describes one Go module: its C4 context and containers, the layers
 // that own its directories, the components that own its packages, and the

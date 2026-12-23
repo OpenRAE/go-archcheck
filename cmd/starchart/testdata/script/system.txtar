@@ -1,0 +1,199 @@
+# Both modules pass their own architecture checks.
+cd shop
+exitcode 0 starchart
+stdout 'no findings'
+cd ../stock
+exitcode 0 starchart
+stdout 'no findings'
+cd ..
+# Local allowance cannot grant access to a private system import.
+exitcode 1 starchart system -model system.yaml -report shop=consumer.json -report stock=provider.json -expect shop=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -expect stock=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -bind '{"consumer":"shop","provider":"stock","resolution":{"kind":"go","module":"example.org/stock","version":"v1.2.0","revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","replacement":{"local":"stock"}}}'
+stdout 'private-import'
+stdout 'src/main.go:2:8'
+! stderr .
+# A system permission cannot suppress a local denial.
+cp allowed.yaml system.yaml
+exitcode 0 starchart system -model system.yaml -report shop=consumer.json -report stock=provider.json -expect shop=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -expect stock=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -bind '{"consumer":"shop","provider":"stock","resolution":{"kind":"go","module":"example.org/stock","version":"v1.2.0","revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","replacement":{"local":"stock"}}}'
+stdout 'allow'
+cd shop
+exitcode 1 starchart -model denied.yaml
+stderr 'external-import'
+
+
+cd ..
+# missing-grant
+exitcode 1 starchart system -model missing-grant.yaml -report shop=missing-grant.consumer.json -report stock=missing-grant.provider.json -expect shop=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -expect stock=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -bind '{"consumer":"shop","provider":"stock","resolution":{"kind":"go","module":"example.org/stock","version":"v1.2.0","revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}'
+stdout 'missing-permission'
+! stderr .
+# nested-module
+exitcode 0 starchart system -model nested-module.yaml -report shop=nested-module.consumer.json -report stock=nested-module.provider.json -expect shop=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -expect stock=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -bind '{"consumer":"shop","provider":"stock","resolution":{"kind":"go","module":"example.org/shop/nested","version":"v1.2.0","revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}'
+stdout 'allow'
+! stderr .
+# python-owner
+exitcode 0 starchart system -model python-owner.yaml -report shop=python-owner.consumer.json -report stock=python-owner.provider.json -expect shop=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -expect stock=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -bind '{"consumer":"shop","provider":"stock","resolution":{"kind":"python","package":"stock","detail":"exact","revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}'
+stdout 'allow'
+! stderr .
+# python-detail
+exitcode 1 starchart system -model python-detail.yaml -report shop=python-detail.consumer.json -report stock=python-detail.provider.json -expect shop=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -expect stock=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -bind '{"consumer":"shop","provider":"stock","resolution":{"kind":"python","package":"stock","detail":"exact","revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}'
+stdout 'insufficient-detail'
+! stderr .
+
+-- system.yaml --
+{"version": "1", "units": [{"id": "shop", "repo": "team/shop", "language": "go", "root": "example.org/shop"}, {"id": "stock", "repo": "team/stock", "language": "go", "root": "example.org/stock"}], "interfaces": [{"owner": "stock", "id": "read", "imports": ["example.org/stock/api"]}, {"owner": "stock", "id": "http", "service": "contracts/stock/v1"}], "permissions": [{"consumer": "shop", "provider": "stock", "interface": "read"}], "services": [{"consumer": "shop", "provider": "stock", "interface": "http"}]}
+
+-- allowed.yaml --
+{"version": "1", "units": [{"id": "shop", "repo": "team/shop", "language": "go", "root": "example.org/shop"}, {"id": "stock", "repo": "team/stock", "language": "go", "root": "example.org/stock"}], "interfaces": [{"owner": "stock", "id": "read", "imports": ["example.org/stock/private"]}, {"owner": "stock", "id": "http", "service": "contracts/stock/v1"}], "permissions": [{"consumer": "shop", "provider": "stock", "interface": "read"}], "services": [{"consumer": "shop", "provider": "stock", "interface": "http"}]}
+
+-- consumer.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "shop", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": {"language": "go", "goos": "linux", "goarch": "amd64", "tags": [], "cgo": false, "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": [{"source": "example.org/shop/src", "target": "example.org/stock/private", "site": {"path": "src/main.go", "line": 2, "column": 8}, "resolution": {"kind": "go", "module": "example.org/stock", "version": "v1.2.0", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "replacement": {"local": "stock"}}}]}
+
+-- provider.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "stock", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "scope": {"language": "go", "goos": "linux", "goarch": "amd64", "tags": [], "cgo": false, "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": []}
+
+-- shop/architecture/model.yaml --
+version: 1
+module: example.org/shop
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: core
+    directory: src
+    description: The core.
+    uses: []
+    external:
+      - path: example.org/stock/...
+        reason: Uses the stock module.
+components: []
+test_modules: []
+rules: []
+
+-- shop/architecture/designs/0001-start.md --
+---
+design: 1
+issue: 1
+title: Start
+---
+
+-- shop/go.mod --
+module example.org/shop
+
+go 1.27
+require example.org/stock v1.2.0
+replace example.org/stock => ../stock
+
+-- shop/src/main.go --
+package shop
+import "example.org/stock/private"
+func Value() int { return private.Value() }
+
+-- shop/denied.yaml --
+version: 1
+module: example.org/shop
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: core
+    directory: src
+    description: The core.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules: []
+
+-- stock/architecture/model.yaml --
+version: 1
+module: example.org/stock
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: core
+    directory: private
+    description: The core.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules: []
+
+-- stock/architecture/designs/0001-start.md --
+---
+design: 1
+issue: 1
+title: Start
+---
+
+-- stock/go.mod --
+module example.org/stock
+
+go 1.27
+
+-- stock/private/private.go --
+package private
+func Value() int { return 1 }
+
+-- missing-grant.yaml --
+{"version": "1", "units": [{"id": "shop", "repo": "team/shop", "language": "go", "root": "example.org/shop"}, {"id": "stock", "repo": "team/stock", "language": "go", "root": "example.org/stock"}], "interfaces": [{"owner": "stock", "id": "read", "imports": ["example.org/stock/api"]}, {"owner": "stock", "id": "http", "service": "contracts/stock/v1"}], "permissions": [], "services": [{"consumer": "shop", "provider": "stock", "interface": "http"}]}
+
+-- missing-grant.consumer.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "shop", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": {"language": "go", "goos": "linux", "goarch": "amd64", "tags": [], "cgo": false, "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": [{"source": "example.org/shop", "target": "example.org/stock/api", "site": {"path": "main.go", "line": 8, "column": 2}, "resolution": {"kind": "go", "module": "example.org/stock", "version": "v1.2.0", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}]}
+
+-- missing-grant.provider.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "stock", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "scope": {"language": "go", "goos": "linux", "goarch": "amd64", "tags": [], "cgo": false, "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": []}
+
+-- nested-module.yaml --
+{"version": "1", "units": [{"id": "shop", "repo": "team/shop", "language": "go", "root": "example.org/shop"}, {"id": "stock", "repo": "team/stock", "language": "go", "root": "example.org/shop/nested"}], "interfaces": [{"owner": "stock", "id": "read", "imports": ["example.org/shop/nested/api"]}, {"owner": "stock", "id": "http", "service": "contracts/stock/v1"}], "permissions": [{"consumer": "shop", "provider": "stock", "interface": "read"}], "services": [{"consumer": "shop", "provider": "stock", "interface": "http"}]}
+
+-- nested-module.consumer.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "shop", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": {"language": "go", "goos": "linux", "goarch": "amd64", "tags": [], "cgo": false, "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": [{"source": "example.org/shop", "target": "example.org/shop/nested/api", "site": {"path": "main.go", "line": 8, "column": 2}, "resolution": {"kind": "go", "module": "example.org/shop/nested", "version": "v1.2.0", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}]}
+
+-- nested-module.provider.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "stock", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "scope": {"language": "go", "goos": "linux", "goarch": "amd64", "tags": [], "cgo": false, "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": []}
+
+-- python-owner.yaml --
+{"version": "1", "units": [{"id": "shop", "repo": "team/shop", "language": "python", "root": "shop"}, {"id": "stock", "repo": "team/stock", "language": "python", "root": "stock"}], "interfaces": [{"owner": "stock", "id": "read", "imports": ["stock.api"]}, {"owner": "stock", "id": "http", "service": "contracts/stock/v1"}], "permissions": [{"consumer": "shop", "provider": "stock", "interface": "read"}], "services": [{"consumer": "shop", "provider": "stock", "interface": "http"}]}
+
+-- python-owner.consumer.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "shop", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": {"language": "python", "interpreter": "3.14.0", "platform": "linux", "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": [{"source": "shop", "target": "stock.api", "site": {"path": "main.py", "line": 8, "column": 2}, "resolution": {"kind": "python", "package": "stock", "detail": "exact", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}]}
+
+-- python-owner.provider.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "stock", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "scope": {"language": "python", "interpreter": "3.14.0", "platform": "linux", "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": []}
+
+-- python-detail.yaml --
+{"version": "1", "units": [{"id": "shop", "repo": "team/shop", "language": "python", "root": "shop"}, {"id": "stock", "repo": "team/stock", "language": "python", "root": "stock"}], "interfaces": [{"owner": "stock", "id": "read", "imports": ["stock.api"]}, {"owner": "stock", "id": "http", "service": "contracts/stock/v1"}], "permissions": [{"consumer": "shop", "provider": "stock", "interface": "read"}], "services": [{"consumer": "shop", "provider": "stock", "interface": "http"}]}
+
+-- python-detail.consumer.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "shop", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": {"language": "python", "interpreter": "3.14.0", "platform": "linux", "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": [{"source": "shop", "target": "stock.api", "site": {"path": "main.py", "line": 8, "column": 2}, "resolution": {"kind": "python", "package": "stock", "detail": "collapsed", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}]}
+
+-- python-detail.provider.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "stock", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "scope": {"language": "python", "interpreter": "3.14.0", "platform": "linux", "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": []}

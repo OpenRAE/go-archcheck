@@ -7,10 +7,13 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const inspectionMain = "main"
+const (
+	unknownImportKind = "unknown"
+	inspectionMain    = "main"
+)
 
 func inspectionOwner(p *packages.Package, mod string, standard map[string]string) (InspectionImport, error) {
-	imp := InspectionImport{Path: p.PkgPath, Kind: "unknown"}
+	imp := InspectionImport{Path: p.PkgPath, Kind: unknownImportKind}
 	if !inspectionPath(p.PkgPath) {
 		return imp, ErrInspectionIncomplete
 	}

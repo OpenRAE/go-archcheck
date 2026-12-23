@@ -276,3 +276,10 @@ func TestLayerOf(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleAndSystemVersionsRemainSeparate(t *testing.T) {
+	m, findings, err := Parse([]byte(`version: "1"`), "model.yaml")
+	if err != nil || m != nil || len(findings) == 0 {
+		t.Fatalf("module schema accepted system document version: %v %v %v", m, findings, err)
+	}
+}
