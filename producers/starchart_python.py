@@ -35,7 +35,7 @@ VERSION = "1.1.0"  # x-release-please-version
 UNIT = re.compile(r"[a-z][a-z0-9_-]{0,62}")
 REVISION = re.compile(r"(?!0+\Z)(?:[0-9a-f]{40}|[0-9a-f]{64})")
 # The name rules of the version 1 report, which do not depend on the interpreter.
-NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 KEYWORDS = frozenset(
     "False None True and as assert async await break class continue def del elif else except finally "
     "for from global if import in is lambda nonlocal not or pass raise return try while with yield".split()
@@ -194,6 +194,21 @@ def add_search_path(packages: list[Package]) -> None:
             raise ProducerError(f"the Python environment has another copy of the package {package.name}")
 
 
+def source_file(path: Path) -> SourceFile | None:
+    """Describe the file at a path below the source directory, or give None if Python cannot import it."""
+    suffix = next((suffix for suffix in SUFFIXES if path.name.endswith(suffix)), None)
+    if suffix is None:
+        return None
+    stem = path.name.removesuffix(suffix)
+    # Only a cache file has the interpreter tag, which an import statement cannot name.
+    if path.parent.name == "__pycache__" and suffix == ".pyc" and "." in stem:
+        return None
+    parts = path.parent.parts if stem == "__init__" else (*path.parent.parts, stem)
+    # An import statement cannot name a file or directory that contains a dot.
+    readable = suffix == ".py" and not any("." in part for part in parts)
+    return SourceFile(".".join(parts), path.as_posix(), readable)
+
+
 def scan_package(package: Package) -> Iterator[SourceFile]:
     """Give each importable file. A symbolic link could lead out of the checkout."""
     def fail(error: OSError) -> None:
@@ -207,18 +222,9 @@ def scan_package(package: Package) -> Iterator[SourceFile]:
                 raise ProducerError(f"{path.relative_to(package.source).as_posix()} is a symbolic link")
         directories.sort()
         for name in sorted(files):
-            suffix = next((suffix for suffix in SUFFIXES if name.endswith(suffix)), None)
-            if suffix is None:
-                continue
-            path = Path(root, name).relative_to(package.source)
-            stem = name.removesuffix(suffix)
-            # Only a cache file has the interpreter tag, which an import statement cannot name.
-            if path.parent.name == "__pycache__" and suffix == ".pyc" and "." in stem:
-                continue
-            parts = path.parent.parts if stem == "__init__" else (*path.parent.parts, stem)
-            # An import statement cannot name a file or directory that contains a dot.
-            readable = suffix == ".py" and not any("." in part for part in parts)
-            yield SourceFile(".".join(parts), path.as_posix(), readable)
+            file = source_file(Path(root, name).relative_to(package.source))
+            if file is not None:
+                yield file
 
 
 def parse_file(package: Package, file: SourceFile) -> ast.Module:
@@ -239,6 +245,17 @@ def build_graph(packages: list[Package]) -> grimp.ImportGraph:
         raise ProducerError(f"Grimp cannot read the packages ({type(error).__name__})") from None
 
 
+def names_from_module(node: ast.ImportFrom, package: str) -> Iterator[ImportedName]:
+    try:
+        base = importlib.util.resolve_name("." * node.level + (node.module or ""), package)
+    except ImportError:
+        base = None
+    for alias in node.names:
+        star = alias.name == "*"
+        name = base if star or base is None else f"{base}.{alias.name}"
+        yield ImportedName(node.lineno, node.col_offset + 1, base, name or "", star)
+
+
 def imported_names(tree: ast.Module, package: str) -> Iterator[ImportedName]:
     """Give the absolute name of each import statement. The base is the module part of the name."""
     for node in ast.walk(tree):
@@ -246,14 +263,7 @@ def imported_names(tree: ast.Module, package: str) -> Iterator[ImportedName]:
             for alias in node.names:
                 yield ImportedName(node.lineno, node.col_offset + 1, alias.name, alias.name, False)
         elif isinstance(node, ast.ImportFrom):
-            try:
-                base = importlib.util.resolve_name("." * node.level + (node.module or ""), package)
-            except ImportError:
-                base = None
-            for alias in node.names:
-                star = alias.name == "*"
-                name = base if star or base is None else f"{base}.{alias.name}"
-                yield ImportedName(node.lineno, node.col_offset + 1, base, name or "", star)
+            yield from names_from_module(node, package)
 
 
 class Mapper:
