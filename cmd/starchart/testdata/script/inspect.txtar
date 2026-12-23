@@ -81,18 +81,25 @@ package "example.com/m/z" "z" "production" null
 -- inventory.json --
 {"version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"packages":[{"path":"example.com/m","name":"m","variant":"production","forTest":null,"files":[{"path":"p.go","imports":[{"path":"example.com/m/z","kind":"main","module":"example.com/m","replacement":"none","line":2,"column":10}]}]},{"path":"example.com/m/z","name":"z","variant":"production","forTest":null,"files":[{"path":"z/z.go","imports":[]}]}]}
 -- help.txt --
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID]]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO]]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
   -tests               Include separate test variants for inventory, -symbol or -path.
-  -json                Write JSON version 2 for -path and version 1 for all other reports.
+  -json                Write JSON. Each report has its own version.
   -symbol selector     Show a declaration and its uses in this module.
   -type selector       Check the value and pointer against -interface.
   -interface selector  Select the interface for -type.
   -path                Show one shortest import path and its source sites.
   -components          Show incoming and outgoing component dependencies for the production build.
   -component ID        With -components, show one component and its incoming and outgoing edges.
+  -base FILE           With -components, show the changes since the component report in FILE.
+  -edge FROM:TO        With -components, show one dependency and its shortest return path.
 Use -components without -tests or another query. It reads architecture/model.yaml.
+Use only one of -component, -base and -edge.
+Write FILE with starchart inspect -components -json in the base checkout.
+FILE must be a regular file below the current directory. Use forward slashes.
+Use only letters, digits, _, . and - in each part of the name.
+Set GOOS, GOARCH and CGO_ENABLED to the same values for both reports.
 Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
 Omit the pointer star. Use -type and -interface together without -tests.
 Use -path alone with two package selectors after all flags.

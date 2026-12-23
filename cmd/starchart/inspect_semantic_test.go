@@ -116,6 +116,7 @@ func TestInspectQueryContract(t *testing.T) {
 	t.Setenv("GOTOOLCHAIN", "local")
 	t.Setenv("CGO_ENABLED", "0")
 	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOENV", "off")
 	t.Setenv("GH_TOKEN", "")
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "dotted"), 0o750); err != nil {

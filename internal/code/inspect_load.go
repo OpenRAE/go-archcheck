@@ -78,7 +78,7 @@ func inspectionConfig(ctx context.Context, dir string, tests bool) (packages.Con
 		return packages.Config{}, "", ErrInspectionRoot
 	}
 	env := append(os.Environ(), "GOPACKAGESDRIVER=off")
-	if err = checkBuildFlags(ctx, env); err != nil {
+	if err = checkBuildFlags(ctx, root, env); err != nil {
 		if ctx.Err() != nil {
 			return packages.Config{}, "", ctx.Err()
 		}

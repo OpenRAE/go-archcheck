@@ -39,25 +39,25 @@ func TestBuildFlags(t *testing.T) {
 	t.Setenv("GOENV", "off")
 	for _, flags := range []string{"", `'-ldflags=-X main.message= --overlay=literal'`, "-tags=safe"} {
 		t.Setenv("GOFLAGS", flags)
-		if err := checkBuildFlags(t.Context(), nil); err != nil {
+		if err := checkBuildFlags(t.Context(), t.TempDir(), nil); err != nil {
 			t.Fatalf("flags %q: %v", flags, err)
 		}
 	}
 	for _, flags := range []string{`'-tags=unterminated`, `"--overlay=unterminated`} {
 		t.Setenv("GOFLAGS", flags)
-		if err := checkBuildFlags(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "unterminated") {
+		if err := checkBuildFlags(t.Context(), t.TempDir(), nil); err == nil || !strings.Contains(err.Error(), "unterminated") {
 			t.Fatalf("flags %q: %v", flags, err)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := checkBuildFlags(ctx, nil); !errors.Is(err, context.Canceled) {
+	if err := checkBuildFlags(ctx, t.TempDir(), nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation: %v", err)
 	}
-	if err := checkBuildFlags(t.Context(), []string{"GOENV=" + t.TempDir()}); err == nil {
+	if err := checkBuildFlags(t.Context(), t.TempDir(), []string{"GOENV=" + t.TempDir()}); err == nil {
 		t.Fatal("accepted unreadable GOENV path")
 	}
-	if err := checkBuildFlags(t.Context(), []string{"GOENV=" + filepath.Join(t.TempDir(), "missing")}); err != nil {
+	if err := checkBuildFlags(t.Context(), t.TempDir(), []string{"GOENV=" + filepath.Join(t.TempDir(), "missing")}); err != nil {
 		t.Fatalf("missing GOENV file: %v", err)
 	}
 }
@@ -67,7 +67,7 @@ func TestBuildFlagsProcessOverridesSaved(t *testing.T) {
 	writeFiles(t, dir, map[string]string{"goenv": "GOFLAGS=--overlay=private-marker\n"})
 	t.Setenv("GOENV", filepath.Join(dir, "goenv"))
 	t.Setenv("GOFLAGS", "-tags=safe")
-	if err := checkBuildFlags(t.Context(), os.Environ()); err != nil {
+	if err := checkBuildFlags(t.Context(), t.TempDir(), os.Environ()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -86,11 +86,11 @@ func TestBuildFlagsSavedCRLF(t *testing.T) {
 			dir := t.TempDir()
 			writeFiles(t, dir, map[string]string{"goenv": "GOPROXY=off\r\nGOFLAGS=-tags=old\r\nGOFLAGS=" + tc.flags + "\r\nGOSUMDB=off\r\n"})
 			env := []string{"GOENV=" + filepath.Join(dir, "goenv")}
-			flags, err := effectiveGoFlags(env)
+			flags, err := effectiveGoSetting(env, t.TempDir(), goFlags)
 			if err != nil || flags != tc.flags {
 				t.Fatalf("saved flags = %q, %v; want %q", flags, err, tc.flags)
 			}
-			err = checkBuildFlags(t.Context(), env)
+			err = checkBuildFlags(t.Context(), t.TempDir(), env)
 			if (err != nil) != tc.rejects || err != nil && !strings.Contains(err.Error(), "source overlays") {
 				t.Fatalf("CRLF flags %q: %v; rejects=%t", flags, err, tc.rejects)
 			}
