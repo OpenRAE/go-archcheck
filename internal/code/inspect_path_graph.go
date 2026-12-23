@@ -16,9 +16,12 @@ const (
 )
 
 // Associations are captured before inventory sorting can reorder occurrences.
+// The target is nil for the pseudo-import C.
 type inspectionOccurrence struct {
 	source, target *packages.Package
 	kind, file     string
+	module         *string
+	test           bool // from the file name in the package, before links resolve
 	line, column   int
 }
 
@@ -53,10 +56,11 @@ func inspectionIdentity(p *packages.Package, companions map[string]bool) (Inspec
 	return identity, nil
 }
 
-func inspectionEndpointSelector(p InspectionEndpoint) InspectionSelector {
-	selector := InspectionSelector{Path: p.Path, Variant: p.Variant}
-	if p.ForTest != nil {
-		selector.ForTest = *p.ForTest
+// Selector gives the exact identity of the endpoint.
+func (e InspectionEndpoint) Selector() InspectionSelector {
+	selector := InspectionSelector{Path: e.Path, Variant: e.Variant}
+	if e.ForTest != nil {
+		selector.ForTest = *e.ForTest
 	}
 	return selector
 }
@@ -107,7 +111,7 @@ func buildInspectionPathGraph(ctx context.Context, evidence *inspectionEvidence,
 
 func (g *inspectionPathGraph) addOccurrence(evidence *inspectionEvidence, occurrence inspectionOccurrence, tests bool) error {
 	target := occurrence.target
-	if syntheticTest(target, tests, evidence.companions) {
+	if target == nil || syntheticTest(target, tests, evidence.companions) {
 		return nil
 	}
 	identity, err := inspectionIdentity(target, evidence.companions)

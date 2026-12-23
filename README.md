@@ -9,7 +9,9 @@ A version 2 model can also forbid [indirect import paths and method uses](docs/c
 
 Use `starchart view` to explore linked context, container, layer and component views offline.
 
-The command can also write the same declarations as JSON.
+Add `-observed` to show the imports and findings of the current Go build in the same report.
+
+The command can also write the same data as JSON.
 See [Generate a local report](docs/check-module.md#generate-a-local-report).
 
 In CI, you can also require a design record when a change alters the model structure.

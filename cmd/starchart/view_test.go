@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/autarchy-ai/starchart/internal/code"
 	"github.com/autarchy-ai/starchart/internal/finding"
 	"github.com/autarchy-ai/starchart/internal/model"
 )
@@ -132,6 +133,16 @@ func TestViewUsageAndValidation(t *testing.T) {
 		{nil, "version: 9", 1, "breaks the schema"},
 		{nil, strings.Replace(fixtureModel, "uses: []", "uses: [missing]", 1), 1, "finding"},
 		{nil, strings.Replace(fixtureModel, "rules: []", "rules: [{id: rule, description: Rule, scope: {layers: [missing], test_files: false}, forbid_imports: [os], fix: Fix}]", 1), 1, `rule "rule" names unknown layer "missing"`},
+		{[]string{"-tests"}, fixtureModel, 2, "-tests and -path require -observed"},
+		{[]string{"-path", "example.com/m", "example.com/m"}, fixtureModel, 2, "-tests and -path require -observed"},
+		{[]string{"-observed", "extra"}, fixtureModel, 2, "unexpected argument"},
+		{[]string{"-observed", "-path", "example.com/m"}, fixtureModel, 2, "-path requires FROM and TO"},
+		{[]string{"-observed", "-path", "example.com/m", "example.com/m", "extra"}, fixtureModel, 2, "-path requires FROM and TO"},
+		{[]string{"-observed", "-path", "example.com/...", "example.com/m"}, fixtureModel, 2, "invalid package selector"},
+		{[]string{"-observed", "-path", "example.com/m", "-tags=x"}, fixtureModel, 2, "invalid package selector"},
+		{[]string{"-observed", "-path", "../m", "example.com/m"}, fixtureModel, 2, "invalid package selector"},
+		{[]string{"-observed", "-path", "a:internal:a", "example.com/m"}, fixtureModel, 2, "invalid package selector"},
+		{[]string{"-observed", "-tests", "-path", "a:other:a", "example.com/m"}, fixtureModel, 2, "invalid package selector"},
 		{[]string{"-model", "missing"}, fixtureModel, 1, "read the model"},
 		{[]string{"-model", "bad\nname"}, fixtureModel, 1, `bad\nname`},
 	} {
@@ -188,13 +199,18 @@ func checkHTMLNode(t *testing.T, e xml.StartElement, ids map[string]bool) []stri
 
 func FuzzParseView(f *testing.F) {
 	for _, s := range []string{"architecture/model.yaml", "../model", "bad\nname", "."} {
-		f.Add(s, "html")
+		f.Add(s, "html", "example.com/m", "example.com/m/a:internal:example.com/m/a")
 	}
-	f.Fuzz(func(t *testing.T, name, format string) {
+	f.Add("m", "json", "-tests", "example.com/...")
+	f.Fuzz(func(t *testing.T, name, format, from, to string) {
 		var stderr bytes.Buffer
-		gotName, gotFormat, ok := parseView([]string{"-model", name, "-format", format}, &stderr)
-		if ok && (!fs.ValidPath(gotName) || gotName == "." || (gotFormat != "html" && gotFormat != "json")) {
+		opts, ok := parseView([]string{"-model", name, "-format", format}, &stderr)
+		if ok && (!fs.ValidPath(opts.model) || opts.model == "." || (opts.format != "html" && opts.format != "json") || opts.observed) {
 			t.Fatal("accepted invalid input")
+		}
+		opts, ok = parseView([]string{"-observed", "-tests", "-path", "--", from, to}, &stderr)
+		if ok && (!code.InspectionSelectorPath(opts.query.Path.From.Path) || !code.InspectionSelectorPath(opts.query.Path.To.Path)) {
+			t.Fatal("accepted invalid selector")
 		}
 	})
 }

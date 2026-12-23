@@ -47,27 +47,41 @@ func InspectPath(ctx context.Context, dir string, tests bool, from, to Inspectio
 }
 
 func inspectPathWithLoader(ctx context.Context, dir string, tests bool, from, to InspectionSelector, query inspectionLoader) (InspectionPath, error) {
-	evidence := inspectionEvidence{sources: make(map[*packages.Package]InspectionSelector)}
-	build, err := loadInspection(ctx, dir, tests, true, query, &evidence)
+	report, _, graph, err := loadInspectionGraph(ctx, dir, tests, query)
 	if err != nil {
 		return InspectionPath{}, err
 	}
-	graph, err := buildInspectionPathGraph(ctx, &evidence, tests)
+	return graph.path(ctx, report, from, to)
+}
+
+// loadInspectionGraph loads one build with its inventory, source evidence and import graph.
+func loadInspectionGraph(ctx context.Context, dir string, tests bool, query inspectionLoader) (Inspection, *inspectionEvidence, inspectionPathGraph, error) {
+	evidence := &inspectionEvidence{sources: make(map[*packages.Package]InspectionSelector)}
+	build, err := loadInspection(ctx, dir, tests, true, query, evidence)
 	if err != nil {
-		return InspectionPath{}, err
+		return Inspection{}, nil, inspectionPathGraph{}, err
 	}
-	if !graph.sources[from] {
+	graph, err := buildInspectionPathGraph(ctx, evidence, tests)
+	if err != nil {
+		return Inspection{}, nil, inspectionPathGraph{}, err
+	}
+	return build.report, evidence, graph, nil
+}
+
+// path searches the graph of the build that report describes.
+func (g *inspectionPathGraph) path(ctx context.Context, report Inspection, from, to InspectionSelector) (InspectionPath, error) {
+	if !g.sources[from] {
 		return InspectionPath{}, ErrInspectionSource
 	}
-	target, ok := graph.endpoints[to]
+	target, ok := g.endpoints[to]
 	if !ok {
 		return InspectionPath{}, ErrInspectionTarget
 	}
-	steps, found, err := shortestInspectionPath(ctx, graph.edges, from, to)
+	steps, found, err := shortestInspectionPath(ctx, g.edges, from, to)
 	if err != nil {
 		return InspectionPath{}, err
 	}
-	return InspectionPath{Version: "2", Scope: build.report.Scope, Gaps: build.report.Gaps, From: graph.endpoints[from], To: target, Found: found, Steps: steps}, nil
+	return InspectionPath{Version: "2", Scope: report.Scope, Gaps: report.Gaps, From: g.endpoints[from], To: target, Found: found, Steps: steps}, nil
 }
 
 type inspectionPredecessor struct {
@@ -110,7 +124,7 @@ func searchInspectionPaths(ctx context.Context, from InspectionSelector, next fu
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
 			}
-			to := inspectionEndpointSelector(step.To)
+			to := step.To.Selector()
 			if _, seen := previous[to]; seen {
 				continue
 			}

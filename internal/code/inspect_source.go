@@ -37,8 +37,8 @@ func inspectFile(p *packages.Package, name, root, mod string, standard map[strin
 			imp.Column = &pos.Column
 		}
 		f.Imports = append(f.Imports, imp)
-		if evidence != nil && target != nil {
-			evidence.occurrences = append(evidence.occurrences, inspectionOccurrence{source: p, target: target, kind: imp.Kind, file: rel, line: *imp.Line, column: *imp.Column})
+		if evidence != nil {
+			evidence.occurrences = append(evidence.occurrences, inspectionOccurrence{source: p, target: target, kind: imp.Kind, module: imp.Module, test: strings.HasSuffix(name, "_test.go"), file: rel, line: *imp.Line, column: *imp.Column})
 		}
 	}
 	return f, nil
