@@ -1,0 +1,192 @@
+# The component report uses the model and one production build, without a token.
+env GOWORK=off
+env GOPROXY=off
+env GOTOOLCHAIN=local
+env GH_TOKEN=
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+exitcode 0 starchart inspect -components
+! stderr .
+cmp stdout components.txt
+exitcode 0 starchart inspect -json --components
+! stderr .
+cmp stdout components.json
+
+# The filter keeps the counts that the full report gives.
+exitcode 0 starchart inspect -components -component store
+! stderr .
+cmp stdout store.txt
+
+# A later inventory needs no model and keeps its form.
+exitcode 0 starchart inspect -json
+! stdout '"query"'
+
+# Usage errors do not repeat an argument.
+exitcode 2 starchart inspect -component private-marker
+! stdout .
+stderr '^starchart inspect: invalid arguments$'
+! stderr private-marker
+exitcode 1 starchart inspect -components -component private-marker
+! stdout .
+cmp stderr unknown.txt
+
+# A package without an owner stops the report, also outside the filter.
+mkdir internal/extra
+cp extra.txt internal/extra/extra.go
+exitcode 1 starchart inspect -components -component store
+! stdout .
+cmp stderr owner.txt
+rm internal/extra
+
+# Model findings, a foreign module and a missing model stop the report.
+cp architecture/model.yaml good.yaml
+cp overlap.yaml architecture/model.yaml
+exitcode 1 starchart inspect -components
+! stdout .
+stderr 'overlap'
+stderr '^starchart: 1 finding$'
+cp foreign.yaml architecture/model.yaml
+exitcode 1 starchart inspect -components
+! stdout .
+cmp stderr foreign.txt
+rm architecture/model.yaml
+exitcode 1 starchart inspect -components
+! stdout .
+cmp stderr missing.txt
+exitcode 0 starchart inspect
+
+-- go.mod --
+module example.com/m
+
+go 1.27.0
+-- architecture/model.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store]}
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/api/...]}
+  - {id: alone, containers: [app], description: No dependencies., packages: [example.com/m/internal/alone]}
+test_modules: []
+test_support: [example.com/m/internal/kit]
+rules: []
+-- overlap.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store]}
+  - {id: all, containers: [app], description: All packages., packages: [example.com/m/internal/...]}
+test_modules: []
+rules: []
+-- foreign.yaml --
+version: 1
+module: example.com/other
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: store, containers: [app], description: The store., packages: [example.com/other/internal/store]}
+test_modules: []
+rules: []
+-- extra.txt --
+package extra
+-- internal/store/store.go --
+package store
+
+const N = 1
+-- internal/alone/alone.go --
+package alone
+-- internal/alone/alone_test.go --
+package alone
+
+import _ "example.com/m/internal/store"
+
+var _ = missing
+-- internal/kit/kit.go --
+package kit
+
+import _ "example.com/m/internal/alone"
+-- internal/api/api.go --
+package api
+
+import (
+	_ "fmt"
+
+	_ "example.com/m/internal/api/v1"
+	_ "example.com/m/internal/store"
+	again "example.com/m/internal/store"
+)
+
+var _ = again.N
+-- internal/api/v1/v1.go --
+package v1
+
+import _ "example.com/m/internal/store"
+-- components.txt --
+query "components" version="1"
+scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
+gaps ["goVersion","tags"]
+testSupport ["example.com/m/internal/kit"]
+componentFilter null
+assignment "example.com/m/internal/alone" "alone"
+assignment "example.com/m/internal/api" "api"
+assignment "example.com/m/internal/api/v1" "api"
+assignment "example.com/m/internal/store" "store"
+component "alone" incoming=0 outgoing=0 incomingFrom=[] outgoingTo=[]
+component "api" incoming=0 outgoing=1 incomingFrom=[] outgoingTo=["store"]
+component "store" incoming=1 outgoing=0 incomingFrom=["api"] outgoingTo=[]
+edge "api" "store"
+  import "example.com/m/internal/api" "example.com/m/internal/store"
+    site "internal/api/api.go":7:4
+    site "internal/api/api.go":8:8
+  import "example.com/m/internal/api/v1" "example.com/m/internal/store"
+    site "internal/api/v1/v1.go":3:10
+-- store.txt --
+query "components" version="1"
+scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
+gaps ["goVersion","tags"]
+testSupport ["example.com/m/internal/kit"]
+componentFilter "store"
+assignment "example.com/m/internal/alone" "alone"
+assignment "example.com/m/internal/api" "api"
+assignment "example.com/m/internal/api/v1" "api"
+assignment "example.com/m/internal/store" "store"
+component "store" incoming=1 outgoing=0 incomingFrom=["api"] outgoingTo=[]
+edge "api" "store"
+  import "example.com/m/internal/api" "example.com/m/internal/store"
+    site "internal/api/api.go":7:4
+    site "internal/api/api.go":8:8
+  import "example.com/m/internal/api/v1" "example.com/m/internal/store"
+    site "internal/api/v1/v1.go":3:10
+-- components.json --
+{"query":"components","version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"testSupport":["example.com/m/internal/kit"],"component":null,"assignments":[{"package":"example.com/m/internal/alone","component":"alone"},{"package":"example.com/m/internal/api","component":"api"},{"package":"example.com/m/internal/api/v1","component":"api"},{"package":"example.com/m/internal/store","component":"store"}],"components":[{"id":"alone","incoming":0,"outgoing":0,"incomingFrom":[],"outgoingTo":[]},{"id":"api","incoming":0,"outgoing":1,"incomingFrom":[],"outgoingTo":["store"]},{"id":"store","incoming":1,"outgoing":0,"incomingFrom":["api"],"outgoingTo":[]}],"edges":[{"from":"api","to":"store","imports":[{"from":"example.com/m/internal/api","to":"example.com/m/internal/store","sites":[{"file":"internal/api/api.go","line":7,"column":4},{"file":"internal/api/api.go","line":8,"column":8}]},{"from":"example.com/m/internal/api/v1","to":"example.com/m/internal/store","sites":[{"file":"internal/api/v1/v1.go","line":3,"column":10}]}]}]}
+-- unknown.txt --
+starchart inspect: component not in model
+-- owner.txt --
+starchart inspect: package has no component; run starchart for details
+-- foreign.txt --
+starchart inspect: model module does not match go.mod
+-- missing.txt --
+starchart inspect: cannot read architecture/model.yaml
