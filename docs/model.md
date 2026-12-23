@@ -210,7 +210,7 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
 starchart view [-model path] [-format html|json]
 starchart reserve -repo owner/name -issue N [-designs dir]
-starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]
+starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID]]
 ```
 
 All forms use the module root as the working directory.
@@ -233,25 +233,29 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 | Exit status | Check | Reserve | Inspect | View |
 | --- | --- | --- | --- | --- |
 | `0` | No findings. The checker prints `starchart: no findings` to standard output. | The command prints the reserved number to standard output. | A complete report on standard output. | A complete report on standard output. |
-| `1` | Findings or an error on standard error. | An error. The command writes diagnostics to standard error. | A fixed diagnostic on standard error. | An error or model finding on standard error. |
+| `1` | Findings or an error on standard error. | An error. The command writes diagnostics to standard error. | A fixed diagnostic or, for `-components`, model findings on standard error. | An error or model finding on standard error. |
 | `2` | Usage error or a request for help. | Usage error or a request for help. | Usage error or a request for help. | Usage error or a request for help. |
 
 ## Inspection
 
-`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]` reads one active build without an architecture model or design records.
+`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID]]` reads one active build without design records.
+Only `-components` reads an architecture model.
+
 It preserves the build environment and disables external package drivers.
 It does not combine files from other targets as the ordinary checker does.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-tests` | `false` | Include separate test variants. |
-| `-json` | `false` | Write compact JSON: inventory and declaration/type version `"1"`, or path version `"2"`. |
+| `-json` | `false` | Write compact JSON: version `"2"` for `-path`, or version `"1"` for all other reports. |
 | `-symbol` | Empty | Select a declaration and its uses in this module. |
 | `-type` | Empty | Select the type for an interface check. Requires `-interface`. |
 | `-interface` | Empty | Select the interface for `-type`. |
 | `-path` | `false` | Show one shortest directed import path with a source site for each step. Requires two selectors. |
+| `-components` | `false` | Count the direct component dependencies of the production build. |
+| `-component` | Empty | Show one component and its edges. Requires `-components` and a component ID from the model. |
 
-All three Boolean flags accept explicit values.
+All four Boolean flags accept explicit values.
 All flags accept any order, one or two hyphens, and repetition.
 The last value applies.
 
@@ -260,6 +264,7 @@ Without `-path`, no operands are valid.
 With `-path`, exactly two operands are required after the flags.
 
 The command rejects `-path` with `-symbol`, `-type` or `-interface` before the load.
+It also rejects `-components` with `-tests` or another query, and an empty `-component` value.
 
 `-h` and `-help` write help to standard error and give status `2`.
 
@@ -569,6 +574,63 @@ A failed diagnostic or help write gives status `1`.
 Evidence checks finish before endpoint selection.
 The source check precedes the target check.
 The [inspection design](../architecture/inspection.md#path-report-version-2) defines the version `"2"` contract.
+
+### Component reports
+
+`starchart inspect -components` reads and validates `architecture/model.yaml`, then loads one production build.
+It measures the observed imports. It does not check them against the permitted dependencies.
+
+The command assigns each production package to its component with the [ownership patterns](#matching).
+It excludes test files, packages in `test_support`, the standard library, external modules and `C`.
+
+Each pair of different components with an import gives one directed edge.
+The edge keeps all its package pairs and import sites.
+
+The incoming count is the number of components with an edge to this component.
+The outgoing count is the number of components that this component has an edge to.
+Repeated imports do not change a count.
+
+An isolated component, or a component without packages in this build, has two zero counts.
+
+`-component` selects one component after the calculation.
+The report keeps its row, each edge with that component at either end, and all assignments.
+
+JSON fields are mandatory and have the order below.
+Empty collections are arrays.
+
+| Report element | Fields |
+| --- | --- |
+| Report | `query` (`"components"`), `version` (`"1"`), `scope`, `gaps`, `testSupport`, `component`, `assignments`, `components`, `edges`. |
+| Assignment | `package`, `component`. |
+| Component | `id`, `incoming`, `outgoing`, `incomingFrom`, `outgoingTo`. |
+| Edge | `from`, `to`, `imports`. |
+| Package import | `from`, `to`, `sites`. |
+| Site | `file`, `line`, `column`. |
+
+`scope` and `gaps` have the same meaning as in the inventory.
+`testSupport` gives the `test_support` patterns of the model.
+The report field `component` gives the selected ID, or `null` without a filter.
+
+Text gives the same data with one record on each line.
+Both formats sort strings in UTF-8 byte order and sites by file, line and byte column.
+
+Each of these conditions gives status `1` and no report.
+
+| Condition | Message |
+| --- | --- |
+| Model file error | `cannot read architecture/model.yaml` |
+| Model decode error | `cannot parse architecture/model.yaml` |
+| No components in the model | `model has no components` |
+| Unknown component ID | `component not in model` |
+| Different module paths in the model and `go.mod` | `model module does not match go.mod` |
+| Production package without a component | `package has no component; run starchart for details` |
+| Unknown ownership or missing evidence for an import | `incomplete package inventory` |
+
+The [load, cancellation and write errors](#import-path-reports) also apply.
+If the model breaks a rule, the command prints the same findings as `starchart`.
+
+The report shows package names, file names and ownership, so control access to it.
+The [inspection design](../architecture/inspection.md#component-report-version-1) defines the complete contract.
 
 ## View command
 

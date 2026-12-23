@@ -84,12 +84,12 @@ func (c *activeChecker) sourceRules(source InspectionSelector) []model.Rule {
 	if !ok {
 		return nil
 	}
-	owner, _ := c.owner(pkg)
+	owner, _ := componentOwner(c.model, pkg)
 	return c.rules(layer, owner, !c.production(source))
 }
 
 func (c *activeChecker) production(p InspectionSelector) bool {
-	return p.Variant == productionVariant && !c.testSupport(p.Path)
+	return p.Variant == productionVariant && !isTestSupport(c.model, p.Path)
 }
 
 // checkReachable reports one shortest path from source to each package that

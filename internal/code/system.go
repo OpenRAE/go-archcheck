@@ -463,7 +463,7 @@ func (c *systemChecker) validSources(r model.ImportReport, language string) bool
 func (c *systemChecker) consistentGo(im model.ImportEvidence, provider *model.Unit) bool {
 	r := im.Resolution
 
-	if r.Kind == "standard" {
+	if r.Kind == standardImportKind {
 		return provider == nil && model.IsStandard(im.Target)
 	}
 	if r.Kind != "go" || !model.Within(im.Target, r.Module) {

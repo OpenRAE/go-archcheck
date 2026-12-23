@@ -5,7 +5,7 @@
 //	starchart [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
 //	starchart view [-model path] [-format html|json]
 //	starchart reserve -repo owner/name -issue N [-designs dir]
-//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO]
+//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID]]
 //	starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...
 //
 // The command checks the model, design records, and Go packages. The path and
@@ -22,8 +22,10 @@
 // The reserve command uses GH_TOKEN to create a reservation tag in GitHub.
 // The token needs write access to the repository contents.
 //
-// The inspect command reports packages and direct imports of one Go build
-// without an architecture model.
+// The inspect command reports packages and direct imports of one Go build.
+// Only the -components query reads the architecture model. It counts the direct
+// neighbors of each component in the production build and gives the import sites.
+// Use -component with a component ID to show one component and its edges.
 // Use -symbol to select a declaration and its module uses. Use -type with
 // -interface to check value and pointer satisfaction.
 //
@@ -34,7 +36,7 @@
 // directed import path with a physical source site per step. Production uses
 // a package path; test variants use PATH:VARIANT:FORTEST with -tests.
 //
-// Inventory and declaration/type JSON have version 1; path JSON has version 2.
+// Path JSON has version 2; all other inspection JSON has version 1.
 // External packages can terminate a path but cannot supply outgoing edges.
 //
 // The check exits with status 0 when it has no findings. It exits with
@@ -72,6 +74,9 @@ func main() {
 	os.Exit(status)
 }
 
+// defaultModel is the path of the model from the module root.
+const defaultModel = "architecture/model.yaml"
+
 // options are the parsed command-line flags.
 type options struct {
 	model        string
@@ -100,7 +105,7 @@ func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environ
 		return runView(ctx, args[1:], fsys, stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "inspect" {
-		return runInspect(ctx, args[1:], dir, stdout, stderr)
+		return runInspect(ctx, args[1:], fsys, dir, stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "reserve" {
 		return runReserve(ctx, args[1:], fsys, env, stdout, stderr)
@@ -117,11 +122,8 @@ func run(ctx context.Context, args []string, fsys fs.FS, dir string, env environ
 		_, _ = fmt.Fprintf(stderr, "starchart: %v\n", err)
 		return 1
 	}
-	for _, f := range findings {
-		_, _ = fmt.Fprintln(stderr, safeFinding(f))
-	}
 	if len(findings) > 0 {
-		_, _ = fmt.Fprintf(stderr, "starchart: %d %s\n", len(findings), plural(len(findings), "finding", "findings"))
+		writeFindings(stderr, findings)
 		return 1
 	}
 	if err := writeComplete(stdout, []byte("starchart: no findings\n")); err != nil {
@@ -143,7 +145,7 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 		_, _ = fmt.Fprintln(stderr, "usage: starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...")
 		flags.PrintDefaults()
 	}
-	flags.StringVar(&opts.model, "model", "architecture/model.yaml", "the path of the architecture model")
+	flags.StringVar(&opts.model, "model", defaultModel, "the path of the architecture model")
 	flags.StringVar(&opts.designs, "designs", "architecture/designs", "the directory of the design records")
 	flags.StringVar(&opts.baseModel, "base-model", "", "the path of the model at the base revision")
 	flags.StringVar(&opts.baseDesigns, "base-designs", "", "a file that lists the design record names at the base revision")
@@ -272,6 +274,17 @@ func readModel(fsys fs.FS, name string) (*model.Model, []finding.Finding, error)
 		return nil, nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return m, findings, nil
+}
+
+// writeFindings writes the escaped findings and their number. The exit status
+// of the caller reports a failed write, because every finding gives status 1.
+func writeFindings(w io.Writer, findings []finding.Finding) {
+	for _, f := range findings {
+		if err := writeComplete(w, []byte(safeFinding(f)+"\n")); err != nil {
+			return
+		}
+	}
+	_, _ = fmt.Fprintf(w, "starchart: %d %s\n", len(findings), plural(len(findings), "finding", "findings"))
 }
 
 // plural returns one when n is 1, and many otherwise.

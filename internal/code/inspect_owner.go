@@ -8,8 +8,10 @@ import (
 )
 
 const (
-	unknownImportKind = "unknown"
-	inspectionMain    = "main"
+	unknownImportKind  = "unknown"
+	standardImportKind = "standard"
+	cgoImportKind      = "cgo"
+	inspectionMain     = "main"
 )
 
 func inspectionOwner(p *packages.Package, mod string, standard map[string]string) (InspectionImport, error) {
@@ -33,7 +35,7 @@ func inspectionOwner(p *packages.Package, mod string, standard map[string]string
 	if dir, ok := standard[p.PkgPath]; ok {
 		physical, err := filepath.EvalSymlinks(p.Dir)
 		if err == nil && physical == dir {
-			imp.Kind = "standard"
+			imp.Kind = standardImportKind
 			imp.Replacement = new("none")
 		}
 	}
