@@ -93,12 +93,12 @@ layers:
 components:
   - id: command
     containers: [checker]
-    description: Reads flags and files, runs module and system checks, prints findings and inspection reports, reserves design numbers and renders linked HTML or JSON from the model.
+    description: Reads flags and files. Runs checks and prints findings. Shows package and component reports. Reserves design numbers and renders HTML or JSON from the model.
     packages: [github.com/autarchy-ai/starchart/cmd/starchart]
     depends_on: [code, record, model, finding]
   - id: code
     containers: [checker]
-    description: Loads Go packages for model checks. Gives inventory, declaration, type and shortest import path evidence for one build, and compares local import reports with system permissions.
+    description: Loads Go packages for model checks. Gives inventory, declaration, type and shortest import path evidence for one build. Measures component dependencies from production imports. Compares local import reports with system permissions.
     packages: [github.com/autarchy-ai/starchart/internal/code]
     depends_on: [model, finding]
     modules: [golang.org/x/tools, golang.org/x/mod]

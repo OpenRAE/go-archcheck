@@ -45,8 +45,16 @@ The optional test variants stay separate.
 Use `-path FROM TO` to show one shortest directed import path with a source site for each step.
 The search stops at packages outside the module inventory.
 
-Inventory and declaration/type JSON use version `"1"`.
+After you create a model, count the direct neighbors of each component.
+
+```sh
+starchart inspect -components
+```
+
+See [Measure component dependencies](docs/check-module.md#measure-component-dependencies).
+
 Path JSON uses version `"2"`.
+All other inspection JSON uses version `"1"`.
 All reports include explicit gaps for unknown data.
 
 Use [declaration and type queries](docs/check-module.md#trace-a-declaration) to find uses or check an interface.

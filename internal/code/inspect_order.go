@@ -84,7 +84,7 @@ func fileGaps(files []InspectionFile, scope *InspectionScope, gaps map[string]bo
 			gaps["site"] = true
 		}
 		for _, imp := range f.Imports {
-			if imp.Kind == "cgo" {
+			if imp.Kind == cgoImportKind {
 				scope.Cgo = new(true)
 			}
 			if imp.Kind == unknownImportKind {

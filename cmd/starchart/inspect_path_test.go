@@ -135,10 +135,10 @@ func TestInspectionPathFormatDisagreement(t *testing.T) {
 	dir := commandPathFixture(t)
 	var text, jsonOut, errOut bytes.Buffer
 	args := []string{"-path", "example.com/m", "example.com/m/end"}
-	if status := runInspect(t.Context(), args, dir, &text, &errOut); status != 0 || errOut.Len() != 0 {
+	if status := runInspect(t.Context(), args, nil, dir, &text, &errOut); status != 0 || errOut.Len() != 0 {
 		t.Fatalf("text = %d %q", status, errOut.String())
 	}
-	if status := runInspect(t.Context(), append([]string{"-json"}, args...), dir, &jsonOut, &errOut); status != 0 || errOut.Len() != 0 {
+	if status := runInspect(t.Context(), append([]string{"-json"}, args...), nil, dir, &jsonOut, &errOut); status != 0 || errOut.Len() != 0 {
 		t.Fatalf("json = %d %q", status, errOut.String())
 	}
 	var r code.InspectionPath
@@ -199,20 +199,20 @@ func TestInspectPathSecretMarkerIsolation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		var out, errOut bytes.Buffer
-		status := runInspect(t.Context(), tc.args, dir, &out, &errOut)
+		status := runInspect(t.Context(), tc.args, nil, dir, &out, &errOut)
 		if status != tc.status || out.Len() != 0 || !strings.Contains(errOut.String(), tc.diagnostic) || strings.Contains(errOut.String(), marker) {
 			t.Fatalf("disclosure/status = %d %q %q", status, out.String(), errOut.String())
 		}
 	}
 	writeFile(t, filepath.Join(dir, "p.go"), "package m\nvar _ = "+marker+"\n")
 	var out, errOut bytes.Buffer
-	if status := runInspect(t.Context(), []string{"-path", "example.com/m", "example.com/m/end"}, dir, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: check the Go build and its dependencies\n" {
+	if status := runInspect(t.Context(), []string{"-path", "example.com/m", "example.com/m/end"}, nil, dir, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: check the Go build and its dependencies\n" {
 		t.Fatalf("loader diagnostic = %d %q %q", status, out.String(), errOut.String())
 	}
 	t.Setenv("GOFLAGS", "-overlay="+marker)
 	out.Reset()
 	errOut.Reset()
-	if status := runInspect(t.Context(), []string{"-path", "example.com/m", "example.com/m"}, dir, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: check the Go build and its dependencies\n" {
+	if status := runInspect(t.Context(), []string{"-path", "example.com/m", "example.com/m"}, nil, dir, &out, &errOut); status != 1 || out.Len() != 0 || errOut.String() != "starchart inspect: check the Go build and its dependencies\n" {
 		t.Fatalf("environment diagnostic = %d %q %q", status, out.String(), errOut.String())
 	}
 }
@@ -250,7 +250,7 @@ func TestInspectPathHostileOutputFields(t *testing.T) {
 	}
 	dir := commandPathFixture(t)
 	var out, errOut bytes.Buffer
-	if runInspect(t.Context(), []string{"-json", "-path", "example.com/m", "example.com/m/end"}, dir, &out, &errOut) != 0 {
+	if runInspect(t.Context(), []string{"-json", "-path", "example.com/m", "example.com/m/end"}, nil, dir, &out, &errOut) != 0 {
 		t.Fatal(errOut.String())
 	}
 	for _, private := range []string{dir, "package m", "GOPACKAGESDRIVER", "CompiledGoFiles", ".cache"} {
@@ -290,7 +290,7 @@ func TestInspectionPathOutputErrors(t *testing.T) {
 	}
 	for _, args := range [][]string{{"-h"}, {"-path"}, {"-path", "missing", "target"}} {
 		for _, w := range []io.Writer{failWriter{}, shortInspectWriter{}} {
-			if status := runInspect(t.Context(), args, "/no/such/private-marker", io.Discard, w); status != 1 {
+			if status := runInspect(t.Context(), args, nil, "/no/such/private-marker", io.Discard, w); status != 1 {
 				t.Fatalf("diagnostic/help write = %d", status)
 			}
 		}

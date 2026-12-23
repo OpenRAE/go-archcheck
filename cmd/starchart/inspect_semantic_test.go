@@ -40,7 +40,7 @@ func TestInspectQueryFlags(t *testing.T) {
 		}
 		if !tc.valid {
 			var out, errOut bytes.Buffer
-			status := runInspect(t.Context(), tc.args, "/no/such/private-marker", &out, &errOut)
+			status := runInspect(t.Context(), tc.args, nil, "/no/such/private-marker", &out, &errOut)
 			if status != 2 || out.Len() != 0 || errOut.String() != "starchart inspect: invalid arguments\n"+wantInspectHelp {
 				t.Errorf("invalid query %v = %d, %q, %q", tc.args, status, out.String(), errOut.String())
 			}
