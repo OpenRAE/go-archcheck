@@ -59,29 +59,23 @@ func ValidateImportReport(document any) ([]Violation, error) {
 
 // ValidateResolution reuses the report selection contract for CI bindings.
 func ValidateResolution(document any) ([]Violation, error) {
-	sch, err := reportCompiled()
-	if err != nil {
-		return nil, err
-	}
-	return validate(document, sch.Properties["imports"].Items2020.Properties["resolution"])
+	return validatePart(document, reportCompiled, func(report *jsonschema.Schema) *jsonschema.Schema {
+		return report.Properties["imports"].Items2020.Properties["resolution"]
+	})
 }
 
 // ValidateLayerDirectory applies the constraint of layers[].directory to one value.
 func ValidateLayerDirectory(directory string) ([]Violation, error) {
-	sch, err := moduleCompiled()
-	if err != nil {
-		return nil, err
-	}
-	return validate(directory, sch.Properties["layers"].Items2020.Properties["directory"])
+	return validatePart(directory, moduleCompiled, func(model *jsonschema.Schema) *jsonschema.Schema {
+		return model.Properties["layers"].Items2020.Properties["directory"]
+	})
 }
 
 // ValidateComponentPackage applies the constraint of components[].packages[] to one value.
 func ValidateComponentPackage(pattern string) ([]Violation, error) {
-	sch, err := moduleCompiled()
-	if err != nil {
-		return nil, err
-	}
-	return validate(pattern, sch.Properties["components"].Items2020.Properties["packages"].Items2020)
+	return validatePart(pattern, moduleCompiled, func(model *jsonschema.Schema) *jsonschema.Schema {
+		return model.Properties["components"].Items2020.Properties["packages"].Items2020
+	})
 }
 
 // id is the identifier of the schema, as its $id states.
@@ -169,9 +163,14 @@ func (offlineLoader) Load(string) (any, error) {
 }
 
 func validateCached(document any, compiled func() (*jsonschema.Schema, error)) ([]Violation, error) {
+	return validatePart(document, compiled, func(sch *jsonschema.Schema) *jsonschema.Schema { return sch })
+}
+
+// validatePart validates document against the part of a compiled schema that part selects.
+func validatePart(document any, compiled func() (*jsonschema.Schema, error), part func(*jsonschema.Schema) *jsonschema.Schema) ([]Violation, error) {
 	sch, err := compiled()
 	if err != nil {
 		return nil, err
 	}
-	return validate(document, sch)
+	return validate(document, part(sch))
 }
