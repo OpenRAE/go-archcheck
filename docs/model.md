@@ -121,7 +121,7 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 
 ```sh
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
-starchart view [-model path] [-format html|json]
+starchart view [-model path] [-format html|json] [-observed [-tests] [-path FROM TO]]
 starchart reserve -repo owner/name -issue N [-designs dir]
 starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO]]
 ```
@@ -618,7 +618,9 @@ Use `-format json` for the equivalent JSON report.
 The default model path is `architecture/model.yaml` and the default format is `html`.
 
 The model path must be a relative file path with no `..` segment and must differ from `.`.
-The command rejects positional arguments, unknown flags and flags for check or reserve.
+The command rejects unknown flags and flags for check or reserve.
+
+Only `-path` accepts positional arguments.
 The last value of a flag applies.
 
 Format names are case-sensitive.
@@ -626,7 +628,7 @@ Format names are case-sensitive.
 Use `starchart view -help` for help on standard error.
 
 Status `0` means that the command wrote a complete report.
-Status `1` means a model finding, file error, cancellation, rendering error or output error.
+Status `1` means a model finding, file error, inspection error, cancellation, rendering error or output error.
 Status `2` means incorrect usage or a request for help.
 
 Diagnostics and help go only to standard error.
@@ -641,11 +643,11 @@ It shows layer isolation, permitted layer uses, external grants and reasons, per
 
 Each permission is one condition for an import.
 Runtime relationships do not grant import permission.
-Test policy and custom rules are validated but excluded from the report.
+Test policy and custom rules are validated but excluded from the declarations.
 
-Observed imports, findings and resolved package lists are unavailable.
+In the default report, observed imports, findings and resolved package lists are unavailable.
 
-The JSON report has `report_version: 1`, the model's `model_version`, and `scope: "declared"`.
+The default JSON report has `report_version: 1`, the model's `model_version`, and `scope: "declared"`.
 The root also has `module`, `system`, `people`, `external_systems`, `relationships`, `containers`, `layers` and `components`.
 The [report design](architecture-views.md#report-format) defines all object fields.
 
@@ -664,7 +666,9 @@ Decoded JSON preserves descriptive values.
 
 The report version is independent of the model version.
 An incompatible report change requires a new report version.
-The same model and program produce the same bytes, with a final newline for JSON.
+
+The same program and inputs produce the same bytes, with a final newline for JSON.
+For an observed report, the inputs include the source, the dependencies and the build settings.
 
 The command creates no files and starts no browser.
 The caller selects output file permissions and must protect private paths and descriptions.
@@ -675,6 +679,40 @@ Trust the selected file location.
 
 Large models and buffered output can exhaust host memory.
 Host resource limits apply.
+
+### Observed build
+
+| Flag | Meaning |
+| --- | --- |
+| `-observed` | Loads the current Go build and adds its imports and findings. |
+| `-tests` | Includes test variants. Requires `-observed`. |
+| `-path FROM TO` | Adds one shortest import path. Requires `-observed`. |
+
+The `-path` flag uses the selectors of [import path reports](#import-path-reports).
+Put both selectors after all flags.
+
+The report compares packages and imports with the owners, layers, permissions, test support and custom import rules.
+It includes only the current build.
+The ordinary check also examines other targets, unread files, patterns without packages, symbols and design records.
+
+The JSON report has `report_version: 2`, `scope: "observed"` and the additional object `observations`.
+This object has `build`, `gaps`, `packages` and `path`.
+The [report design](architecture-views.md#json-version-2) defines the fields.
+
+| Evidence | Result |
+| --- | --- |
+| Import without a finding | HTML label “Observed” and an empty `findings` list. This is not a permission. |
+| Import with a finding | HTML label “Observed, Prohibited” and the location, rule, message and fix of each finding. |
+| Permitted component dependency without an import | “No observed import in this build.” |
+| Package without a component | `owner: null` and “Owner unavailable”. |
+| Unknown build setting | A null value, a name in `gaps` and “Unavailable”. |
+| Known packages without a path | `found: false`, no steps and “Unreachable in this build.” |
+
+All these results give status `0`.
+Missing necessary evidence gives status `1` and no report.
+
+The diagnostic is `starchart: observations unavailable: ` and an [inspection message](#import-path-reports).
+A model for a different module gives `starchart: model module does not match go.mod`.
 
 ## System interface checks
 

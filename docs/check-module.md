@@ -301,11 +301,44 @@ Each component links back to all its containers and its owner layer.
 Use the layer's component links to return to a component.
 Use Contents or the browser's Back and Forward actions to return to earlier views.
 
-The command reads and validates only the selected model.
-It needs no Go source, design records, token or network access.
+By default, the command reads and validates only the selected model.
+This report needs no Go source, design records, token or network access.
 The report has no scripts or external resources.
 
 It shows declarations and import permissions. Observations are unavailable.
+
+### Show the imports of one build
+
+Add `-observed` to load the current Go build and compare its imports with the model.
+
+```sh
+starchart view -observed > architecture.html
+starchart view -observed -format json > architecture.json
+```
+
+The usual Go settings, such as `GOOS` and `GOFLAGS`, select the build.
+Go can run build tools and get dependencies.
+For code that you do not trust, use an isolated environment without credentials.
+
+1. Select a component in Contents and find its permitted dependencies.
+2. Follow a link to an observed import site, or read that this build has none.
+3. Press Enter on the import to show its site, its target and its findings.
+4. Press Enter on a finding to show its message and its fix.
+
+An import with the label “Prohibited” has one or more findings.
+“Findings without an owner” lists the findings for packages that no component owns.
+
+To explain a dependency, give the source package and the target package after all flags.
+
+```sh
+starchart view -observed -path example.com/m/api example.com/m/store > path.html
+```
+
+The report shows each step with its import site, or “Unreachable in this build”.
+Add `-tests` to include test variants.
+
+The report gives status `0` also when it contains findings.
+Use the ordinary check in CI, because it examines all targets, symbols and design records.
 
 Protect reports that contain private architecture information.
 

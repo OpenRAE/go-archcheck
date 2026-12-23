@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 
+	"github.com/autarchy-ai/starchart/internal/code"
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
@@ -64,6 +65,8 @@ type architectureReport struct {
 	Containers      []reportContainer    `json:"containers"`
 	Layers          []reportLayer        `json:"layers"`
 	Components      []reportComponent    `json:"components"`
+	// Observations is nil in the declared report, version 1.
+	Observations *code.Observations `json:"observations,omitempty"`
 }
 
 // buildReport derives references from a fully validated model, preserving declaration order.
@@ -110,6 +113,11 @@ func buildReport(m *model.Model) (*architectureReport, error) {
 }
 
 func nonNil(values []string) []string { return append([]string{}, values...) }
+
+// addObservations makes the report version 2 for one selected build.
+func (r *architectureReport) addObservations(o code.Observations) {
+	r.ReportVersion, r.Scope, r.Observations = 2, "observed", &o
+}
 
 // groupedRelationships groups by the first occurrence of each source.
 func groupedRelationships(rows []reportRelationship) []model.Relationship {

@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"/><title>Declared architecture</title>
-<style>body {font-family: sans-serif; max-width: 70em; margin: auto; padding: 1em;} a {text-decoration: underline;} a:focus, [tabindex]:focus {outline: 3px solid #005fcc; outline-offset: 3px;} section {margin-block: 2em;} li {margin-block: .4em;}</style></head>
-<body><h1>Declared architecture</h1>
-<p>Declared architecture. Observations are unavailable.</p>
+<head><meta charset="utf-8"/><title>{{template "title" .}}</title>
+<style>body {font-family: sans-serif; max-width: 70em; margin: auto; padding: 1em;} a {text-decoration: underline;} a:focus, [tabindex]:focus {outline: 3px solid #005fcc; outline-offset: 3px;} section {margin-block: 2em;} li {margin-block: .4em;} summary:focus {outline: 3px solid #005fcc; outline-offset: 3px;}</style></head>
+<body><h1>{{template "title" .}}</h1>
+<p>{{if .Observations}}Declared architecture with the imports and findings of one build.{{else}}Declared architecture. Observations are unavailable.{{end}}</p>
 <p>Module: {{.Module}}. Model version {{.ModelVersion}}; report version {{.ReportVersion}}; scope: {{.Scope}}.</p>
 <p>Import permissions are individual conditions for imports. Runtime relationships are separate from import permissions.</p>
 <nav aria-label="Contents"><h2 id="contents" tabindex="-1">Contents</h2><ul>
-<li><a href="#context">System context</a></li><li><a href="#containers">Containers</a></li><li><a href="#layers">Layers</a></li><li><a href="#components">Components</a></li></ul></nav>
+<li><a href="#context">System context</a></li><li><a href="#containers">Containers</a></li><li><a href="#layers">Layers</a></li><li><a href="#components">Components</a></li>{{if .Observations}}<li><a href="#build">Observed build</a></li><li><a href="#observed-packages">Observed packages</a></li><li><a href="#unassigned">Findings without an owner</a></li>{{if .Observations.Path}}<li><a href="#path">Import path</a></li>{{end}}<li><a href="#observed-targets">Targets outside the inventory</a></li>{{end}}</ul></nav>
 <section><h2 id="context" tabindex="-1">System context</h2>
 <h3 id="system-{{.System.ID}}" tabindex="-1">System {{.System.ID}}: {{.System.Name}}</h3><p>{{.System.Description}}</p>
 <h3>People</h3>{{range .People}}<h4 id="person-{{.ID}}" tabindex="-1">Person {{.ID}}: {{.Name}}</h4><p>{{.Description}}</p>{{else}}<p>None</p>{{end}}
@@ -30,9 +30,33 @@
 <h4>Package patterns</h4>{{template "strings" .Packages}}
 <h4>Containers</h4><ul>{{range .Containers}}<li><a href="#container-{{.}}">Container {{.}}</a></li>{{else}}<li>None</li>{{end}}</ul>
 <p>Owner: <a href="#layer-{{.Layer}}">Layer {{layerLabel .Layer}}</a></p>
-<h4>Permitted component dependencies</h4>{{template "componentLinks" .DependsOn}}
+<h4>Permitted component dependencies</h4>{{if $.Observations}}{{$from := .ID}}<ul>{{range .DependsOn}}<li>Declared: <a href="#component-{{.}}">Component {{.}}</a>{{with dependencySites $from .}}<ul>{{range .}}<li>Observed: <a href="#{{.ID}}">{{.File}}:{{.Line}}:{{.Column}} in {{template "endpoint" .Source}}</a></li>{{end}}</ul>{{else}} — No observed import in this build.{{end}}</li>{{else}}<li>None</li>{{end}}</ul>
+<h4>Observed packages</h4>{{with componentPackages .ID}}<ul>{{range .}}<li>{{template "endpointLink" .}}</li>{{end}}</ul>{{else}}<p>No packages observed in this build.</p>{{end}}{{else}}{{template "componentLinks" .DependsOn}}{{end}}
 <h4>Permitted modules</h4>{{template "strings" .Modules}}<a href="#contents">Contents</a></article>{{else}}<p>No components declared.</p>{{end}}<a href="#contents">Contents</a></section>
-</body></html>
+{{with .Observations}}{{template "observations" .}}{{end}}</body></html>
 {{define "strings"}}<ul>{{range .}}<li>{{.}}</li>{{else}}<li>None</li>{{end}}</ul>{{end}}
 {{define "componentLinks"}}<ul>{{range .}}<li><a href="#component-{{.}}">Component {{.}}</a></li>{{else}}<li>None</li>{{end}}</ul>{{end}}
 {{define "relationships"}}<ul>{{range rows .}}<li>Source: <a href="#{{target .From}}">{{target .From}}</a> → Target: <a href="#{{target .To}}">{{target .To}}</a> — {{.Description}}{{if .Technology}} ({{.Technology}}){{end}}</li>{{else}}<li>None</li>{{end}}</ul>{{end}}
+{{define "title"}}{{if .Observations}}Declared architecture and observed build{{else}}Declared architecture{{end}}{{end}}
+{{define "value"}}{{if .}}{{.}}{{else}}Unavailable{{end}}{{end}}
+{{define "endpoint"}}{{.Path}} ({{if eq .Variant "production"}}{{.Variant}}{{else if eq .Variant "recompiled"}}{{.Variant}} for {{.ForTest}}{{else}}{{.Variant}} test of {{.ForTest}}{{end}}; {{.Kind}}){{end}}
+{{define "endpointLink"}}<a href="#{{endpointID .}}">{{template "endpoint" .}}</a>{{end}}
+{{define "finding"}}<details class="finding"><summary>Rule <span class="rule">{{.Rule}}</span> at {{.Location}}</summary><p>{{.Message}}</p><p>Fix: {{.Fix}}</p></details>{{end}}
+{{define "findings"}}{{if .}}<ul>{{range .}}<li>{{template "finding" .}}</li>{{end}}</ul>{{end}}{{end}}
+{{define "observations"}}<section><h2 id="build" tabindex="-1">Observed build</h2>
+<p>All observations and findings are from this one build. The ordinary check remains necessary.</p>
+<ul><li>Module: {{.Build.Module}}</li><li>Go version: {{template "value" .Build.GoVersion}}</li><li>Operating system: {{template "value" .Build.GOOS}}</li><li>Architecture: {{template "value" .Build.GOARCH}}</li><li>Tags: {{template "value" .Build.Tags}}</li><li>Cgo: {{template "value" .Build.Cgo}}</li><li>Tests: {{.Build.Tests}}</li></ul>
+<h3>Gaps in the evidence</h3><p>The build gives no evidence for these facts.</p>{{template "strings" .Gaps}}<a href="#contents">Contents</a></section>
+<section><h2 id="observed-packages" tabindex="-1">Observed packages</h2><p>Observed identifies an import in this build. Prohibited identifies an import with a finding. The absence of a finding is not a permission.</p>{{range $i, $p := .Packages}}
+<article><h3 id="{{endpointID .Source}}" tabindex="-1">Package {{template "endpoint" .Source}}</h3>
+<p>{{template "owner" .Owner}}</p>{{template "findings" .Findings}}
+<h4>Observed imports</h4><ul>{{range $j, $imp := .Imports}}<li class="import" id="{{siteID $i $j}}" tabindex="-1"><details><summary><span class="label">Observed{{if .Findings}}, Prohibited{{end}}</span>: <span class="from">{{$p.Source.Path}}</span> → <span class="to">{{with .To}}{{.Path}}{{else}}C{{end}}</span></summary>
+<p>Site: <span class="site">{{.File}}:{{.Line}}:{{.Column}}</span></p><p>Source: {{template "endpointLink" $p.Source}}. {{template "owner" $p.Owner}}</p>
+<p>Target: {{with .To}}{{template "endpointLink" .}}{{else}}C pseudo-import{{end}}. Module: {{if .Module}}{{.Module}}{{else if not .To}}None{{else if eq .To.Kind "standard"}}Standard library{{else}}Unavailable{{end}}</p>
+{{template "findings" .Findings}}</details></li>{{else}}<li>None</li>{{end}}</ul><a href="#contents">Contents</a></article>{{else}}<p>No packages observed in this build.</p>{{end}}</section>
+<section><h2 id="unassigned" tabindex="-1">Findings without an owner</h2><ul>{{range unassigned}}<li>{{template "endpointLink" .Source}}{{with .SiteID}} · <a href="#{{.}}">Import site</a>{{end}}{{template "finding" .Finding}}</li>{{else}}<li>None</li>{{end}}</ul><a href="#contents">Contents</a></section>
+{{with .Path}}<section><h2 id="path" tabindex="-1">Import path</h2><p>From: {{template "endpointLink" .From}}</p><p>To: {{template "endpointLink" .To}}</p>
+{{if not .Found}}<p>Unreachable in this build.</p>{{else if not .Steps}}<p>Same package.</p>{{else}}<ol>{{range steps .}}<li class="step">{{template "endpointLink" .From}} → <a href="#{{endpointID .Step.To}}"><span class="to">{{.Step.To.Path}}</span></a> at <a href="#{{.SiteID}}"><span class="site">{{.Step.File}}:{{.Step.Line}}:{{.Step.Column}}</span></a></li>{{end}}</ol>{{end}}<a href="#contents">Contents</a></section>{{end}}
+<section><h2 id="observed-targets" tabindex="-1">Targets outside the inventory</h2><p>These packages show no imports of their own.</p>{{range targets}}<h3 id="{{endpointID .}}" tabindex="-1">Target {{template "endpoint" .}}</h3>{{else}}<p>None</p>{{end}}<a href="#contents">Contents</a></section>
+{{end}}
+{{define "owner"}}{{if .}}Owner: <a href="#component-{{.}}">Component {{.}}</a>{{else}}Owner unavailable{{end}}{{end}}

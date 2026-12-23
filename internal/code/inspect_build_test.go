@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -104,5 +105,32 @@ func TestBuildSettings(t *testing.T) {
 	canceled := func(*packages.Config, ...string) ([]*packages.Package, error) { cancel(); return nil, nil }
 	if err := addBuildSettings(ctx, dir, &r, canceled); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled query = %v", err)
+	}
+}
+
+// TestInstallationTags covers build tags in the go.env file of the Go installation.
+func TestInstallationTags(t *testing.T) {
+	for _, tc := range []struct {
+		name, defaults string
+		want           []string
+	}{
+		{"flags", "GOFLAGS=-tags=b,a", []string{"a", "b"}},
+		{"hidden tags", "GOFIPS140=latest", nil},
+		{"other setting", "GOPROXY=off", []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := inspectFixture(t, map[string]string{"go.mod": "module example.com/m\n"})
+			installGo(t, tc.defaults)
+			r := Inspection{Gaps: []string{"goVersion", tagsSetting}}
+			if err := addBuildSettings(t.Context(), dir, &r, load); err != nil {
+				t.Fatal(err)
+			}
+			if !cmp.Equal(r.Scope.Tags, tc.want) || slices.Contains(r.Gaps, tagsSetting) != (tc.want == nil) {
+				t.Errorf("tags = %#v, gaps = %q; want %#v", r.Scope.Tags, r.Gaps, tc.want)
+			}
+			if r.Scope.GoVersion == nil || *r.Scope.GoVersion != runtime.Version() {
+				t.Errorf("goVersion = %v, want %s from a linked VERSION file", r.Scope.GoVersion, runtime.Version())
+			}
+		})
 	}
 }
