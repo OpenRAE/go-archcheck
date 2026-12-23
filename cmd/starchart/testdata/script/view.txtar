@@ -12,7 +12,7 @@ starchart view -model custom.yaml -format json -format html
 stdout '<!DOCTYPE html>'
 exitcode 2 starchart view -help
 stderr 'usage: starchart view'
-stderr 'No Go packages or design records are necessary.'
+stderr 'No Go packages or design records are necessary for the default report.'
 ! stdout .
 exitcode 2 starchart view extra
 stderr 'unexpected argument'

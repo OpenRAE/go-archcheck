@@ -307,7 +307,9 @@ A module error stops inspection.
 
 ## Import path graph
 
-Only a path query needs a graph of source imports.
+Path queries and [local reports with build evidence](../docs/architecture-views.md#selected-build) use the same graph of source imports.
+Only a path query starts the search.
+
 For each real import, `inspectImport` gives the loader the target object with the occurrence.
 The loader keeps the source object, target object and physical site together in memory.
 
