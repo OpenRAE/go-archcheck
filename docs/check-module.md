@@ -36,7 +36,9 @@ Keep your existing model, flags and design records.
 
 Change to the directory that contains the target module's `go.mod`.
 Run inspection to discover packages, source files and direct imports.
-Inspection needs no architecture model, design records or GitHub token.
+
+Inspection needs no design records or GitHub token.
+Only the [component report](#measure-component-dependencies) needs an architecture model.
 
 ```sh
 starchart inspect
@@ -161,6 +163,47 @@ A Go import cycle is a build error and gives no report.
 Invalid flags, selector syntax or operand counts give status `2`.
 Selectors accept exact paths, without patterns or traversal elements.
 See the [path report reference](model.md#import-path-reports) for the complete fields and diagnostics.
+
+### Measure component dependencies
+
+Use `-components` before you move code or change a component boundary.
+The report shows which components depend on a component and which components it uses.
+
+First, [set up the model](#set-up-the-model) in `architecture/model.yaml`.
+Give each package a component.
+The ordinary check also requires a component for each test support package, but this report excludes those packages.
+
+```sh
+starchart inspect -components
+starchart inspect -components -component store
+starchart inspect -components -component store -json
+```
+
+The query counts distinct neighbors in the active production build.
+Three files that import the same component add one neighbor.
+
+For example, this part of a report shows that `api` depends on `store` through one package pair.
+
+```text
+component "api" incoming=0 outgoing=1 incomingFrom=[] outgoingTo=["store"]
+component "store" incoming=1 outgoing=0 incomingFrom=["api"] outgoingTo=[]
+edge "api" "store"
+  import "example.com/m/internal/api" "example.com/m/internal/store"
+    site "internal/api/api.go":7:4
+```
+
+Read the `import` and `site` lines to find the code that causes a dependency.
+Use `-component` to show one component and its edges in both directions.
+The filter does not change the counts.
+
+The report excludes test files, test support packages, the standard library and external modules.
+It also includes dependencies that the model does not permit.
+Run the [ordinary check](#run-the-check) to find those dependencies.
+
+A high count is not an error. The report sets no limit.
+
+If the command reports `package has no component`, run `starchart` to show the package path.
+See the [component report reference](model.md#component-reports) for the fields and diagnostics.
 
 ## Set up the model
 

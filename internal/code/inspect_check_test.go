@@ -327,7 +327,7 @@ func TestObserveFailures(t *testing.T) {
 			t.Errorf("observations=%+v error=%v want=%v", o, err, want)
 		}
 	}
-	check(t.Context(), dir, other, ErrInspectionModule)
+	check(t.Context(), dir, other, ErrComponentModule)
 	check(canceled, dir, observedModel(), context.Canceled)
 	check(t.Context(), broken, observedModel(), ErrInspectionLoad)
 	check(t.Context(), t.TempDir(), observedModel(), ErrInspectionRoot)

@@ -3,15 +3,11 @@ package code
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 
 	"github.com/autarchy-ai/starchart/internal/finding"
 	"github.com/autarchy-ai/starchart/internal/model"
 )
-
-// ErrInspectionModule marks a model that describes a different module.
-var ErrInspectionModule = errors.New("model module does not match go.mod")
 
 // An ObservationQuery selects the evidence of one active Go build.
 type ObservationQuery struct {
@@ -64,7 +60,7 @@ func observeWithLoader(ctx context.Context, dir string, m *model.Model, location
 		return Observations{}, err
 	}
 	if report.Scope.Module != m.Module {
-		return Observations{}, ErrInspectionModule
+		return Observations{}, ErrComponentModule
 	}
 	o := Observations{Build: report.Scope, Gaps: report.Gaps, Packages: make([]ObservedPackage, 0, len(report.Packages))}
 	if query.Path != nil {
@@ -111,7 +107,7 @@ func (o *observer) observe(p InspectionPackage, selector InspectionSelector, occ
 		policy.Path = selector.ForTest
 	}
 	observed := ObservedPackage{Source: o.graph.endpoints[selector], Imports: make([]ObservedImport, 0, len(occurrences))}
-	if owner, ok := o.checker.owner(policy.Path); ok {
+	if owner, ok := componentOwner(o.checker.model, policy.Path); ok {
 		observed.Owner = &owner.ID
 	}
 	o.checker.checkOwner(policy.Path)

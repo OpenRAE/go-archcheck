@@ -123,7 +123,7 @@ func parseView(args []string, stderr io.Writer) (viewOptions, bool) {
 	var opts viewOptions
 	flags := flag.NewFlagSet("starchart view", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	flags.StringVar(&opts.model, "model", "architecture/model.yaml", "model path")
+	flags.StringVar(&opts.model, "model", defaultModel, "model path")
 	flags.StringVar(&opts.format, "format", "html", "output format")
 	flags.BoolVar(&opts.observed, "observed", false, "selected build")
 	flags.BoolVar(&opts.query.Tests, "tests", false, "test variants")
@@ -192,10 +192,7 @@ func runView(ctx context.Context, args []string, fsys fs.FS, dir string, stdout,
 		return viewError(stderr, cancelErr)
 	}
 	if len(findings) > 0 {
-		for _, f := range findings {
-			_, _ = fmt.Fprintln(stderr, safeFinding(f))
-		}
-		_, _ = fmt.Fprintf(stderr, "starchart: %d %s\n", len(findings), plural(len(findings), "finding", "findings"))
+		writeFindings(stderr, findings)
 		return 1
 	}
 	data, err := renderView(ctx, m, dir, opts)
@@ -216,8 +213,8 @@ func renderView(ctx context.Context, m *model.Model, dir string, opts viewOption
 	}
 	if opts.observed {
 		o, observeErr := code.Observe(ctx, dir, m, opts.model, opts.query)
-		if errors.Is(observeErr, code.ErrInspectionModule) {
-			return nil, code.ErrInspectionModule
+		if errors.Is(observeErr, code.ErrComponentModule) {
+			return nil, code.ErrComponentModule
 		}
 		if observeErr != nil {
 			// The loader error can contain private build data.

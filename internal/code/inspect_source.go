@@ -76,7 +76,7 @@ func inspectImport(p *packages.Package, spec *ast.ImportSpec, mod string, standa
 		return InspectionImport{}, nil, ErrInspectionIncomplete
 	}
 	if literal == "C" {
-		return InspectionImport{Path: "C", Kind: "cgo", Replacement: new("none")}, nil, nil
+		return InspectionImport{Path: "C", Kind: cgoImportKind, Replacement: new("none")}, nil, nil
 	}
 	target := p.Imports[literal]
 	if target == nil {
