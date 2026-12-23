@@ -15,6 +15,7 @@ func TestInspectCommandsRejectOutsideSource(t *testing.T) {
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("CGO_ENABLED", "0")
 	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOENV", "off")
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/m\n\ngo 1.27.0\n")
 	writeFile(t, filepath.Join(dir, "p.go"), "package m\n")

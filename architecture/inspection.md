@@ -6,7 +6,8 @@ The [model](model.yaml) gives the component boundaries.
 
 [Semantic evidence](semantic-evidence.md) specifies the two queries that use the same build.
 
-The [component report](#component-report-version-1) uses the inventory for the measurements in [decision 0013](../docs/decisions/0013-structural-metrics.md).
+The [component report](#component-report-version-2) uses the inventory for the measurements in [decision 0013](../docs/decisions/0013-structural-metrics.md).
+[Component comparison](component-comparison.md) specifies the base report and the edge query.
 
 ## Command interface
 
@@ -20,18 +21,25 @@ The ordinary command and `reserve` keep their flags and exit status.
 The help text is as follows.
 
 ```text
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID]]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO]]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
   -tests               Include separate test variants for inventory, -symbol or -path.
-  -json                Write JSON version 2 for -path and version 1 for all other reports.
+  -json                Write JSON. Each report has its own version.
   -symbol selector     Show a declaration and its uses in this module.
   -type selector       Check the value and pointer against -interface.
   -interface selector  Select the interface for -type.
   -path                Show one shortest import path and its source sites.
   -components          Show incoming and outgoing component dependencies for the production build.
   -component ID        With -components, show one component and its incoming and outgoing edges.
+  -base FILE           With -components, show the changes since the component report in FILE.
+  -edge FROM:TO        With -components, show one dependency and its shortest return path.
 Use -components without -tests or another query. It reads architecture/model.yaml.
+Use only one of -component, -base and -edge.
+Write FILE with starchart inspect -components -json in the base checkout.
+FILE must be a regular file below the current directory. Use forward slashes.
+Use only letters, digits, _, . and - in each part of the name.
+Set GOOS, GOARCH and CGO_ENABLED to the same values for both reports.
 Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
 Omit the pointer star. Use -type and -interface together without -tests.
 Use -path alone with two package selectors after all flags.
@@ -47,7 +55,7 @@ A gap identifies a limit of the evidence.
 
 General help prints the same first line before the flag list.
 Ordinary error messages stay the same.
-A separate Go `flag.FlagSet` uses `ContinueOnError`, four Boolean flags and four string flags.
+A separate Go `flag.FlagSet` uses `ContinueOnError`, four Boolean flags and six string flags.
 
 All Boolean flags start at false.
 Go flag syntax permits any flag order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
@@ -143,7 +151,7 @@ Inspection takes one copy of the environment.
 It sets `GOPACKAGESDRIVER=off` in that copy to select the Go driver.
 It keeps the workspace, target, flags and cgo settings.
 
-Both commands reject source overlays in the effective `GOFLAGS`, including settings saved with `go env -w`.
+Both commands reject source overlays in the effective `GOFLAGS`, including settings saved with `go env -w` and defaults of the Go installation.
 The shared check accepts Go flag boundaries and rejects unterminated quotes.
 It rejects both `-overlay` and `--overlay`, with or without a value.
 
@@ -174,9 +182,9 @@ The public package API does not give all these settings.
 
 | Field | Evidence |
 | --- | --- |
-| `goVersion` | Unknown: the module language version and the Starchart runtime cannot identify the selected Go toolchain |
+| `goVersion` | Unknown: the module language version and the Starchart runtime cannot identify the selected Go toolchain. The [component report](#build-settings) reads more evidence. |
 | `goos`, `goarch` | Each explicit target setting from known Go target names in the Go driver environment after a successful load |
-| `tags` | Unknown: the driver does not give the effective tag list |
+| `tags` | Unknown: the driver does not give the effective tag list. The [component report](#build-settings) reads more evidence. |
 | `cgo` | False for explicit `CGO_ENABLED=0`, true for explicit `CGO_ENABLED=1` or a selected source import of `C` |
 | `tests` | The Boolean value from the command |
 
@@ -184,8 +192,19 @@ An absent or unrecognized setting gives null.
 The existing `ports()` list supplies the GOOS and GOARCH names.
 The vocabulary limits disclosure and does not select files.
 
-The loader reads `GOFLAGS` from the process environment or the Go environment file to reject source overlays.
-It does not use these flags to infer scope settings.
+The loader resolves `GOFLAGS` in the same order as the Go command to reject source overlays:
+
+1. The process environment, if the value is not empty.
+2. The Go environment file of the user, if it has the setting.
+3. The `go.env` file of the selected Go installation.
+
+The third source needs one query for the directory of package `runtime`.
+This query always uses the Go driver, because another driver cannot answer for the Go command.
+
+The loader makes this query only when the first two sources have no value.
+If the query fails, the load stops.
+
+Only the component queries use these flags for a scope setting.
 
 Host defaults cannot prove the target.
 The caller controls the revision and the stability of the workspace during inspection.
@@ -492,7 +511,7 @@ to <path> <variant> <forTest> <kind> found=<found>
   step <path> <variant> <forTest> <kind> at <file>:<line>:<column>
 ```
 
-## Component report version 1
+## Component report version 2
 
 ### Selection and model input
 
@@ -526,6 +545,8 @@ The module path in the model must equal `scope.module`.
 The checker alone compares imports with permissions.
 A dependency without a declaration still contributes to the measurement.
 
+Before the measurement, the function adds the [build settings](#build-settings) to the scope.
+
 1. Start with one row per model component, including components without active packages.
 2. Use the checker test support predicate on each production package.
    Omit each matching package and all its imports.
@@ -538,16 +559,16 @@ A dependency without a declaration still contributes to the measurement.
 
    For `main`, omit targets in the test support set.
    Require an assignment for each other target.
-5. Omit imports within one owner.
-   Group the other imports by ordered owner pair, then by ordered package pair.
+5. Group the imports by ordered owner pair, then by ordered package pair.
    Keep each distinct physical site once per package pair.
+   Put the pairs of one owner with itself in `internal` and all others in `edges`.
 
    Use the relative file path, one-based line and one-based byte column of the import literal.
-6. For each owner pair, add the target ID to the source outgoing list.
+6. For each owner pair in `edges`, add the target ID to the source outgoing list.
    Add the source ID to the target incoming list.
    Each count is the length of its list.
 7. Apply the exact ID selection after all checks and counts.
-   Keep the selected row and each edge with that ID at either end.
+   Keep the selected row and each `edges` or `internal` item with that ID at either end.
    Keep all assignments, test support patterns, scope fields and inventory gaps.
 
 The package index avoids a pattern search for each import.
@@ -555,6 +576,41 @@ Go maps and sorted slices suffice for the groups.
 
 Storage increases with the number of components, packages, pairs and sites.
 No component matrix or second build is necessary.
+
+### Build settings
+
+[Comparison](component-comparison.md#compatibility) needs the Go toolchain and the build tags.
+The component queries read these two settings after a successful load.
+The other queries keep their scope and gaps.
+
+| Field | Evidence |
+| --- | --- |
+| `goVersion` | The first line of the `VERSION` file in the selected Go installation |
+| `tags` | The last `-tags` value in the effective `GOFLAGS`, sorted, with each tag once. Without that flag, the list is empty. |
+
+One more query to the same Go driver gives the directory of package `runtime`.
+The query uses the same directory and environment, so the Go command selects the same toolchain.
+The installation is two directories above that package.
+
+If the query fails, both settings stay unknown.
+
+The version must pass `IsValid` from the standard package `go/version`.
+A development toolchain without a `VERSION` file leaves `goVersion` unknown.
+
+The tag parser follows `cmd/go`.
+A value with a space or a single quote uses the word rules of `splitGoFlags`.
+All other values use commas.
+
+The loader passes no build flags, so `GOFLAGS` is the only source of `-tags`.
+
+Other settings add build tags that are not in this list.
+Each of these settings leaves `tags` unknown:
+
+- `-race`, `-msan`, `-asan` or `-compiler` in the effective `GOFLAGS`.
+- A value for `GOEXPERIMENT`, `GOFIPS140` or an architecture level such as `GOAMD64`, in one of the three sources of [Go settings](#scope-and-gaps).
+
+An unknown setting stays null and keeps its gap.
+The report does not show defaults that are compiled into the Go toolchain.
 
 ### Output
 
@@ -567,9 +623,9 @@ Empty result lists are `[]`.
 Only an absent filter gives a null `component` at the report level.
 
 ```text
-Report     = {query: "components", version: "1", scope: Scope, gaps: [string],
+Report     = {query: "components", version: "2", scope: Scope, gaps: [string],
               testSupport: [string], component: string?, assignments: [Assignment],
-              components: [Component], edges: [Edge]}
+              components: [Component], edges: [Edge], internal: [Edge]}
 Assignment = {package: string, component: string}
 Component  = {id: string, incoming: integer, outgoing: integer,
               incomingFrom: [string], outgoingTo: [string]}
@@ -586,6 +642,13 @@ Edge endpoints are component IDs.
 Pair endpoints are package paths.
 Both use the import direction.
 
+An `internal` item has the same component at both ends.
+It gives the imports between packages of that component and adds nothing to the counts.
+Comparison needs these imports to separate a new import from an ownership change.
+
+Text omits `internal`.
+Version 1 had no `internal` list and no evidence for the two build settings.
+
 Both formats use ascending UTF-8 byte order for strings and numeric order for integers.
 
 Sort patterns and neighbor IDs by value, assignments by package and components by ID.
@@ -593,7 +656,7 @@ Sort edges and package pairs by `from`, then `to`.
 Sort sites by file, line and column with `compareSemanticSite`.
 
 ```text
-query "components" version="1"
+query "components" version="2"
 scope <module> go=<goVersion> goos=<goos> goarch=<goarch> tags=<tags> cgo=<cgo> tests=false
 gaps <gaps>
 testSupport <testSupport>
@@ -682,6 +745,9 @@ flowchart LR
 | A filter hides incomplete evidence | All assignments and imports precede selection | An unknown import outside the selection stops output |
 | Repeated sites change counts | One edge per ordered owner pair | Duplicate sites leave both counts unchanged |
 | Names add terminal lines | JSON fields and safe findings | Quotes and newlines preserve the output layout |
+| An empty `GOFLAGS` hides a saved overlay or saved tags | An empty process value selects the saved value, as in `cmd/go` | A saved overlay with an empty `GOFLAGS` stops the load |
+| The Go installation supplies an overlay or tags | The shared resolution reads its `go.env` file last | An overlay there stops the load, and tags there enter the report |
+| A toolchain file gives a false version | Only a valid Go version enters the report | An absent or invalid `VERSION` file leaves the gap |
 | Interrupted work gives false results | Context checks and checked writes | Cancellation and short writes give status 1 |
 
 A symbolic link at the model path can select a file outside the module.

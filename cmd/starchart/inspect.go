@@ -14,19 +14,26 @@ import (
 	"github.com/autarchy-ai/starchart/internal/code"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID]]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO]]"
 const inspectHelp = inspectUsage + "\n" +
 	"Inspect one Go build in the current module.\n" +
 	"With no query, show packages and direct imports.\n" +
 	"  -tests               Include separate test variants for inventory, -symbol or -path.\n" +
-	"  -json                Write JSON version 2 for -path and version 1 for all other reports.\n" +
+	"  -json                Write JSON. Each report has its own version.\n" +
 	"  -symbol selector     Show a declaration and its uses in this module.\n" +
 	"  -type selector       Check the value and pointer against -interface.\n" +
 	"  -interface selector  Select the interface for -type.\n" +
 	"  -path                Show one shortest import path and its source sites.\n" +
 	"  -components          Show incoming and outgoing component dependencies for the production build.\n" +
 	"  -component ID        With -components, show one component and its incoming and outgoing edges.\n" +
+	"  -base FILE           With -components, show the changes since the component report in FILE.\n" +
+	"  -edge FROM:TO        With -components, show one dependency and its shortest return path.\n" +
 	"Use -components without -tests or another query. It reads architecture/model.yaml.\n" +
+	"Use only one of -component, -base and -edge.\n" +
+	"Write FILE with starchart inspect -components -json in the base checkout.\n" +
+	"FILE must be a regular file below the current directory. Use forward slashes.\n" +
+	"Use only letters, digits, _, . and - in each part of the name.\n" +
+	"Set GOOS, GOARCH and CGO_ENABLED to the same values for both reports.\n" +
 	"Use import/path.Name or, for -symbol only, import/path.Receiver.Method.\n" +
 	"Omit the pointer star. Use -type and -interface together without -tests.\n" +
 	"Use -path alone with two package selectors after all flags.\n" +
@@ -44,7 +51,8 @@ var errInspectArguments = errors.New("invalid arguments")
 type inspectOptions struct {
 	tests, json, path  bool
 	components         bool
-	component          string
+	component, base    string
+	edgeFrom, edgeTo   string
 	symbol, typ, iface code.Selector
 	from, to           code.InspectionSelector
 }
@@ -94,11 +102,23 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 	})
 	flags.BoolVar(&opts.path, "path", false, "")
 	flags.BoolVar(&opts.components, "components", false, "")
-	flags.Func("component", "", func(value string) error {
-		if value == "" {
+	nonempty := func(dst *string) func(string) error {
+		return func(value string) error {
+			if value == "" {
+				return errInspectArguments
+			}
+			*dst = value
+			return nil
+		}
+	}
+	flags.Func("component", "", nonempty(&opts.component))
+	flags.Func("base", "", nonempty(&opts.base))
+	flags.Func("edge", "", func(value string) error {
+		from, to, _ := strings.Cut(value, ":")
+		if from == "" || to == "" {
 			return errInspectArguments
 		}
-		opts.component = value
+		opts.edgeFrom, opts.edgeTo = from, to
 		return nil
 	})
 	return flags
@@ -112,7 +132,21 @@ func validateInspectQueries(opts inspectOptions) error {
 	if opts.path && (hasSymbol || hasType || hasInterface) {
 		return errInspectArguments
 	}
-	if opts.components && (hasSymbol || hasType || opts.path || opts.tests) || opts.component != "" && !opts.components {
+	if opts.components && (hasSymbol || hasType || opts.path || opts.tests) {
+		return errInspectArguments
+	}
+	return validateComponentQueries(opts)
+}
+
+// validateComponentQueries permits one filter, base report or edge, only with -components.
+func validateComponentQueries(opts inspectOptions) error {
+	selected := 0
+	for _, value := range []string{opts.component, opts.base, opts.edgeFrom} {
+		if value != "" {
+			selected++
+		}
+	}
+	if selected > 1 || selected == 1 && !opts.components {
 		return errInspectArguments
 	}
 	return nil
@@ -177,10 +211,13 @@ func inspectionDiagnostic(err error) string {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return "inspection canceled"
 	}
+	if known, ok := errors.AsType[code.ComparisonError](err); ok {
+		return known.Error()
+	}
 	for _, known := range []error{
 		code.ErrInspectionRoot, code.ErrInspectionIncomplete, code.ErrInspectionNoMatch, code.ErrInspectionAmbiguous,
 		code.ErrInspectionInterface, code.ErrInspectionSource, code.ErrInspectionTarget,
-		code.ErrComponentsEmpty, code.ErrComponentUnknown, code.ErrComponentModule, code.ErrComponentNoOwner,
+		code.ErrComponentsEmpty, code.ErrComponentUnknown, code.ErrComponentModule, code.ErrComponentNoOwner, code.ErrComponentEdge,
 	} {
 		if errors.Is(err, known) {
 			return known.Error()

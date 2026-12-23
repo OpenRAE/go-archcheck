@@ -8,6 +8,13 @@ import (
 	"strings"
 )
 
+// These names are output values. moduleSetting is a scope field, a gap and a replacement kind.
+// tagsSetting is a scope field, a gap and a Go flag.
+const (
+	moduleSetting = "module"
+	tagsSetting   = "tags"
+)
+
 func inspectionScope(mod string, tests bool, env []string) InspectionScope {
 	s := InspectionScope{Module: mod, Tests: tests}
 	settings := make(map[string]string)
@@ -33,7 +40,7 @@ func inspectionScope(mod string, tests bool, env []string) InspectionScope {
 }
 
 func finishInspection(r *Inspection) error {
-	gaps := map[string]bool{"goVersion": true, "tags": true}
+	gaps := map[string]bool{"goVersion": true, tagsSetting: true}
 	if r.Scope.GOOS == nil {
 		gaps["goos"] = true
 	}
@@ -88,7 +95,7 @@ func fileGaps(files []InspectionFile, scope *InspectionScope, gaps map[string]bo
 				scope.Cgo = new(true)
 			}
 			if imp.Kind == unknownImportKind {
-				gaps["module"] = true
+				gaps[moduleSetting] = true
 			}
 		}
 	}

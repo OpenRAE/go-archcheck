@@ -106,7 +106,7 @@ func Load(ctx context.Context, dir string) (Graph, error) {
 	if err != nil {
 		return Graph{}, fmt.Errorf("resolve module directory: %w", err)
 	}
-	if err = checkBuildFlags(ctx, nil); err != nil {
+	if err = checkBuildFlags(ctx, root, nil); err != nil {
 		return Graph{}, err
 	}
 	b := graphBuilder{root: root, byPath: make(map[string]*Package), read: make(map[string]bool)}
