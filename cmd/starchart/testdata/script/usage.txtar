@@ -1,6 +1,6 @@
 # General help includes all subcommands.
 exitcode 2 starchart -h
-stderr 'starchart inspect \[-tests\] \[-json\] \[-symbol selector \| -type selector -interface selector \| -path FROM TO \| -components \[-component ID \| -base FILE \| -edge FROM:TO\]\]'
+stderr 'starchart inspect \[-tests\] \[-json\] \[-symbol selector \| -type selector -interface selector \| -path FROM TO \| -components \[-component ID \| -base FILE \| -edge FROM:TO\] \| -suggest \[-model path\]\]'
 stderr 'starchart system'
 stderr 'starchart reserve'
 stderr 'usage: starchart view'

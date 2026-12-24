@@ -211,3 +211,26 @@ func TestValidateMethodSelectors(t *testing.T) {
 		}
 	}
 }
+
+func TestSuggestPackageConstraints(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		check   func(string) (bool, error)
+		value   string
+		allowed bool
+	}{
+		{"directory", ValidLayerDirectory, "internal/core", true},
+		{"directory", ValidLayerDirectory, "my-lib", true},
+		{"directory", ValidLayerDirectory, "v2", false},
+		{"directory", ValidLayerDirectory, "", false},
+		{"package", ValidComponentPackage, "example.com/m/v2", true},
+		{"package", ValidComponentPackage, "example.com/m/a+b", false},  // the schema rejects it
+		{"package", ValidComponentPackage, "example.com/m/dot.", false}, // only the import path rule rejects it
+		{"package", ValidComponentPackage, "example.com/m/...", false},  // a candidate is never a wildcard
+		{"package", ValidComponentPackage, "example.com/m/a b", false},
+	} {
+		if got, err := tc.check(tc.value); err != nil || got != tc.allowed {
+			t.Errorf("%s %q = %t, %v, want %t", tc.name, tc.value, got, err, tc.allowed)
+		}
+	}
+}

@@ -1,0 +1,235 @@
+# The query needs no model, token or network.
+env GOWORK=off
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+env GH_TOKEN=
+env GITHUB_TOKEN=
+cd start
+exitcode 0 starchart inspect -suggest
+! stderr .
+cmp stdout ../start.txt
+exitcode 0 starchart inspect -suggest -json
+! stderr .
+cp stdout ../first.json
+exitcode 0 starchart inspect -json -suggest
+cmp stdout ../first.json
+
+# Test evidence keeps its variant and file.
+exitcode 0 starchart inspect -suggest -tests
+stdout '^candidate "lib" null \["example.com/m/lib"\] "first-directory"$'
+stdout '^package "example.com/m/lib_test" "lib_test" "external" "example.com/m/lib"$'
+stdout '^    import "testing" "standard" null "none" 2:10$'
+
+# Private arguments never reach either stream, and an invalid path reads no file.
+exitcode 2 starchart inspect -suggest -model ../private-marker
+! stdout .
+stderr '^starchart inspect: invalid arguments$'
+! stderr private-marker
+exitcode 1 starchart inspect -suggest -model private-marker
+! stdout .
+cmp stderr ../model-error.txt
+
+# A partial model keeps its owner and shows the gaps.
+cd ../adopt
+exitcode 0 starchart inspect -suggest -model partial.yaml
+! stderr .
+cmp stdout ../partial.txt
+
+# The candidates give no permission: the ordinary check rejects the import after adoption.
+exitcode 1 starchart -model adopted.yaml
+! stdout .
+stderr 'internal/app/app.go:2: layer-use: layer "app" imports "example.com/m/internal/core" of layer "core", which it does not use'
+stderr 'internal/app/app.go:2: component-dependency: component "app" imports "example.com/m/internal/core" of component "core", but the model does not list that dependency'
+stderr '^starchart: 2 findings$'
+
+# After adoption, no package needs an owner, and the imports are the same.
+exitcode 0 starchart inspect -suggest -model adopted.yaml
+! stdout '^(ownership-gap|candidate|unresolved) '
+stdout '^    import "example.com/m/internal/core" "main" "example.com/m" "none" 2:10$'
+
+# The maintainer grants the import, and the ordinary check passes.
+exitcode 0 starchart -model granted.yaml
+stdout '^starchart: no findings$'
+
+-- start/go.mod --
+module example.com/m
+
+go 1.27.0
+-- start/m.go --
+package m
+import _ "example.com/m/internal/a"
+-- start/internal/a/a.go --
+package a
+import _ "example.com/m/internal/b/deep"
+-- start/internal/b/deep/d.go --
+package deep
+-- start/internal/v2/v.go --
+package v2
+-- start/lib/l.go --
+package lib
+-- start/lib/x_test.go --
+package lib_test
+import _ "testing"
+-- start/architecture/model.yaml --
+private-marker: the query reads no default model
+-- adopt/go.mod --
+module example.com/m
+
+go 1.27.0
+-- adopt/internal/app/app.go --
+package app
+import _ "example.com/m/internal/core"
+-- adopt/internal/core/core.go --
+package core
+-- adopt/architecture/designs/0001-start.md --
+---
+design: 1
+issue: 1
+title: Start
+---
+-- adopt/partial.yaml --
+version: 1
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: program
+    name: Program
+    technology: Go
+    description: The application.
+layers:
+  - id: core
+    directory: internal/core
+    description: The core layer.
+    uses: []
+    external: []
+components:
+  - id: core
+    containers: [program]
+    description: The core component.
+    packages: [example.com/m/internal/core]
+    depends_on: []
+test_modules: []
+rules: []
+-- adopt/adopted.yaml --
+version: 1
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: program
+    name: Program
+    technology: Go
+    description: The application.
+layers:
+  - id: app
+    directory: internal/app
+    description: The app layer.
+    uses: []
+    external: []
+  - id: core
+    directory: internal/core
+    description: The core layer.
+    uses: []
+    external: []
+components:
+  - id: app
+    containers: [program]
+    description: The app component.
+    packages: [example.com/m/internal/app]
+    depends_on: []
+  - id: core
+    containers: [program]
+    description: The core component.
+    packages: [example.com/m/internal/core]
+    depends_on: []
+test_modules: []
+rules: []
+-- adopt/granted.yaml --
+version: 1
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: program
+    name: Program
+    technology: Go
+    description: The application.
+layers:
+  - id: app
+    directory: internal/app
+    description: The app layer.
+    uses: [core]
+    external: []
+  - id: core
+    directory: internal/core
+    description: The core layer.
+    uses: []
+    external: []
+components:
+  - id: app
+    containers: [program]
+    description: The app component.
+    packages: [example.com/m/internal/app]
+    depends_on: [core]
+  - id: core
+    containers: [program]
+    description: The core component.
+    packages: [example.com/m/internal/core]
+    depends_on: []
+test_modules: []
+rules: []
+-- model-error.txt --
+starchart inspect: check the architecture model
+-- start.txt --
+query "suggest" version="1"
+scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
+gaps ["goVersion","tags"]
+model false
+candidate "internal/a" null ["example.com/m/internal/a"] "second-directory"
+candidate "internal/b" null ["example.com/m/internal/b/deep"] "second-directory"
+candidate "lib" null ["example.com/m/lib"] "first-directory"
+unresolved "example.com/m" null "root-package"
+unresolved "example.com/m/internal/v2" "internal/v2" "invalid-directory"
+package "example.com/m" "m" "production" null
+  file "m.go"
+    import "example.com/m/internal/a" "main" "example.com/m" "none" 2:10
+package "example.com/m/internal/a" "a" "production" null
+  file "internal/a/a.go"
+    import "example.com/m/internal/b/deep" "main" "example.com/m" "none" 2:10
+package "example.com/m/internal/b/deep" "deep" "production" null
+  file "internal/b/deep/d.go"
+package "example.com/m/internal/v2" "v2" "production" null
+  file "internal/v2/v.go"
+package "example.com/m/lib" "lib" "production" null
+  file "lib/l.go"
+-- partial.txt --
+query "suggest" version="1"
+scope "example.com/m" go=null goos="linux" goarch="amd64" tags=null cgo=false tests=false
+gaps ["goVersion","tags"]
+model true
+assignment "example.com/m/internal/core" "core" "core"
+ownership-gap "example.com/m/internal/app" null "missing-layer"
+candidate "internal/app" null ["example.com/m/internal/app"] "second-directory"
+package "example.com/m/internal/app" "app" "production" null
+  file "internal/app/app.go"
+    import "example.com/m/internal/core" "main" "example.com/m" "none" 2:10
+package "example.com/m/internal/core" "core" "production" null
+  file "internal/core/core.go"

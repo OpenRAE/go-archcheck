@@ -81,10 +81,10 @@ package "example.com/m/z" "z" "production" null
 -- inventory.json --
 {"version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"packages":[{"path":"example.com/m","name":"m","variant":"production","forTest":null,"files":[{"path":"p.go","imports":[{"path":"example.com/m/z","kind":"main","module":"example.com/m","replacement":"none","line":2,"column":10}]}]},{"path":"example.com/m/z","name":"z","variant":"production","forTest":null,"files":[{"path":"z/z.go","imports":[]}]}]}
 -- help.txt --
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO]]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path]]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
-  -tests               Include separate test variants for inventory, -symbol or -path.
+  -tests               Include separate test variants for inventory, -symbol, -path or -suggest.
   -json                Write JSON. Each report has its own version.
   -symbol selector     Show a declaration and its uses in this module.
   -type selector       Check the value and pointer against -interface.
@@ -94,6 +94,8 @@ With no query, show packages and direct imports.
   -component ID        With -components, show one component and its incoming and outgoing edges.
   -base FILE           With -components, show the changes since the component report in FILE.
   -edge FROM:TO        With -components, show one dependency and its shortest return path.
+  -suggest             Show candidate layers and component owners.
+  -model path          With -suggest, compare the packages with a local model.
 Use -components without -tests or another query. It reads architecture/model.yaml.
 Use only one of -component, -base and -edge.
 Write FILE with starchart inspect -components -json in the base checkout.
@@ -110,6 +112,7 @@ Use the package path under test for FORTEST.
 FROM must be in the module.
 TO can also be a direct import of any package in the module, except C.
 The search stops at packages outside the inventory.
+Use -suggest without selectors. Give the model path relative to the module root.
 A gap identifies a limit of the evidence.
 -- load-error.txt --
 starchart inspect: check the Go build and its dependencies

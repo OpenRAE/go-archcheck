@@ -39,6 +39,7 @@ Run inspection to discover packages, source files and direct imports.
 
 Inspection needs no design records or GitHub token.
 Only the [component report](#measure-component-dependencies) needs an architecture model.
+[Ownership candidates](#select-package-owners) can use one.
 
 ```sh
 starchart inspect
@@ -85,6 +86,39 @@ A write error can leave partial output.
 Use a stable checkout and a trusted Go installation.
 Go can run build tools, update caches and contact dependency services.
 For untrusted builds, use an isolated job without credentials and with restricted network access.
+
+### Select package owners
+
+From the module root, get the [ownership candidates](model.md#ownership-candidates).
+
+```sh
+starchart inspect -suggest
+```
+
+For an existing model, give its path explicitly.
+Include test variants to see imports from test files.
+
+```sh
+starchart inspect -suggest -model architecture/model.yaml -tests -json
+```
+
+1. Check the exit status before you use the report.
+2. Keep the existing assignments.
+3. Examine each ownership gap and unresolved package.
+   A root package cannot belong to a layer.
+4. Select the groups that agree with the intended architecture.
+   For a new layer, use the candidate directory.
+   For an existing layer, keep its directory.
+5. Use the exact package paths for each new component.
+   Use the [tutorial](tutorial.md#create-the-module) for IDs, descriptions, system context and containers.
+6. Check each import at its source site.
+   Decide which layer uses, external entries with reasons, component dependencies and module permissions are necessary.
+   Check test exceptions separately.
+7. Follow the [design record procedure](#reserve-a-design-number) for a structural change.
+8. [Run the ordinary check](#run-the-check).
+   It can find additional files on other targets.
+
+Inspection writes no model and gives no permissions.
 
 ### Trace a declaration
 

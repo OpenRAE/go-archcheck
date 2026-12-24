@@ -5,7 +5,7 @@
 //	starchart [-model path] [-designs dir] [-base-model path] [-base-designs path] [-reservations path] [-code=false]
 //	starchart view [-model path] [-format html|json] [-observed [-tests] [-path FROM TO]]
 //	starchart reserve -repo owner/name -issue N [-designs dir]
-//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO]]
+//	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path]]
 //	starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...
 //
 // The command checks the model, design records, and Go packages. The path and
@@ -27,11 +27,12 @@
 // The token needs write access to the repository contents.
 //
 // The inspect command reports packages and direct imports of one Go build.
-// Only the -components query reads the architecture model. It counts the direct
+// The -components query reads the architecture model. It counts the direct
 // neighbors of each component in the production build and gives the import sites.
 // Use -component with a component ID to show one component and its edges.
 // Use -base with a component report to show the changes since that report. Use
 // -edge to show one component dependency and its shortest return path.
+// The -suggest query reads a model only with -model.
 // Use -symbol to select a declaration and its module uses. Use -type with
 // -interface to check value and pointer satisfaction.
 //
@@ -41,6 +42,10 @@
 // The -path flag requires two exact package selectors and shows one shortest
 // directed import path with a physical source site per step. Production uses
 // a package path; test variants use PATH:VARIANT:FORTEST with -tests.
+//
+// The -suggest flag groups packages into candidate layers and components. It
+// shows declared owners, ownership gaps and unresolved packages. It writes no
+// model and gives no permissions.
 //
 // Each JSON report has its own version. See docs/model.md.
 // External packages can terminate a path but cannot supply outgoing edges.
