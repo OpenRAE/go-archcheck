@@ -108,19 +108,22 @@ func TestCheckReservations(t *testing.T) {
 		"d/0004-noissue.md":  record(4, 9, "No issue in tag"),
 		"d/0005-invalid.md":  record(5, 0, "Invalid"),
 		"d/0006-mismatch.md": record(7, 6, "Mismatch"),
+		"d/0008-issue.md":    record(8, 8, "Issue number"),
+		"d/0009-taken.md":    record(9, 9, "Reserved for another issue"),
 	}
-	reservations := map[int]int{1: 3, 3: 8, 4: 0, 5: 1, 6: 1}
+	reservations := map[int]int{1: 3, 3: 8, 4: 0, 5: 1, 6: 1, 9: 139}
 	got, err := Check(fsys, "d", reservations)
 	if err != nil {
 		t.Fatalf("Check() error = %v", err)
 	}
-	const fix = "Reserve the design number for the issue of the record with starchart reserve, and fetch the reservation tags before the check."
+	const fix = "Use the issue number as the design number. If the project reserves numbers, use starchart reserve and fetch the tags before the check."
 	want := []finding.Finding{
 		{Location: "d/0002-layers.md", Rule: finding.Record, Message: "design number 2 has no reservation tag design/0002", Fix: fix},
 		{Location: "d/0003-other.md", Rule: finding.Record, Message: "the reservation tag design/0003 names issue 8, but the front matter states issue 5", Fix: fix},
 		{Location: "d/0004-noissue.md", Rule: finding.Record, Message: "the reservation tag design/0004 names no issue, but the front matter states issue 9", Fix: fix},
 		{Location: "d/0005-invalid.md", Rule: finding.Record, Message: "the front matter needs an issue number and a title", Fix: recordFix},
 		{Location: "d/0006-mismatch.md", Rule: finding.Record, Message: "the front matter states design 7, but the file name states 6", Fix: recordFix},
+		{Location: "d/0009-taken.md", Rule: finding.Record, Message: "the reservation tag design/0009 names issue 139, but the front matter states issue 9", Fix: fix},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("Check() mismatch (-want +got):\n%s", diff)

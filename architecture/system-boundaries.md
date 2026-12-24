@@ -47,7 +47,7 @@ Owner indexes use native name segments for Go and Python.
 The comparison builds these indexes once per check.
 
 The checker keeps the packages, dependencies and process rules of [the architecture model](model.yaml).
-[Design 0009](designs/0009-python-producer.md) adds the container for the Python producer.
+[Design 0139](designs/0139-python-producer.md) adds the container for the Python producer.
 The schema package has no process operations.
 
 ## Data flow

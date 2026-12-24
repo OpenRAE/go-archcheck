@@ -35,7 +35,8 @@ To check only the changed documents, give their paths: `make prose PROSE_PATHS="
 - Test the command contract with the testscript files in `cmd/starchart/testdata/script`, and give each new parser a fuzz target.
 - Name a regression test `TestRegression...` in a `*_regression_test.go` file. It must fail on the base revision.
 - Add a design record in `architecture/designs` for each structural change of `architecture/model.yaml`.
-- Reserve the number of each new design record with `starchart reserve`. `make arch` fails on a record without its tag.
+- Use the GitHub issue number as the number of each new design record. For example, issue 133 uses `0133-slug.md`.
+  Add a maximum of one new design record for each issue. The record needs no tag and no token.
 - Use a standard or widely used library before custom code, and record the reason for custom code.
 - Write documentation in ASD-STE100 Simplified Technical English. `make prose` checks it with Vale and with the ste-cli checks of [doc-tools](https://github.com/OpenRAE/doc-tools).
   The `Makefile` pins the doc-tools release and its SHA-256. A passing check does not prove full ASD-STE100 conformance.

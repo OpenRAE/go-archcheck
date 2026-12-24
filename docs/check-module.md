@@ -344,9 +344,24 @@ Protect reports that contain private architecture information.
 
 See the [view reference](model.md#view-command) for formats and limits.
 
+## Number a design record
+
+Use the GitHub issue number as the design number, and add a maximum of one record for each issue.
+For example, the record for issue 133 is `0133-slug.md`, with this front matter.
+
+```yaml
+---
+design: 133
+issue: 133
+title: The title of the design
+---
+```
+
+This record needs no reservation tag and no token.
+
 ## Reserve a design number
 
-Use `starchart reserve` when a design record needs a number reserved in GitHub.
+If your project does not use issue numbers as design numbers, use `starchart reserve` to get a number from GitHub.
 Set `GH_TOKEN` in the command environment before you run it.
 The token needs write access to the contents of the target GitHub repository.
 
@@ -362,8 +377,11 @@ If the command reports an unknown outcome, leave that number unused.
 
 ## Check reservation tags
 
-Use `-reservations` to check that each design record has a reservation tag for its issue.
-Before you enable this check, make sure there is a reservation tag for each existing design record.
+Use `-reservations` to check the number of each design record.
+The number must be the issue number, or it must have a reservation tag for the issue.
+Before you enable this check, make sure that each existing design record meets this rule.
+
+If a tag reserves the number for a different issue, the checker reports a finding.
 
 Fetch the tags from the remote that holds the reservations. This example uses `origin`.
 Use your Git credentials if the remote requires them.
