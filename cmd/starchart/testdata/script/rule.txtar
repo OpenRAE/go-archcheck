@@ -9,6 +9,28 @@ stderr '^starchart: 1 finding$'
 exec starchart -code=false
 stdout '^starchart: no findings$'
 
+# A design record defect does not hide the code finding. The output is sorted.
+exitcode 1 starchart -designs records
+! stdout .
+cmp stderr want-both.txt
+
+# A structural change without a record does not hide the code finding.
+exitcode 1 starchart -base-model base.yaml -base-designs base.txt
+stderr 'adds no design record'
+stderr 'use of os.Getenv breaks the rule'
+stderr '^starchart: 2 findings$'
+
+# Without the code check, only the record finding stays.
+exitcode 1 starchart -code=false -designs records
+! stderr 'os.Getenv'
+stderr '^starchart: 1 finding$'
+
+# An invalid model stops the code check. The record finding stays.
+exitcode 1 starchart -model invalid.yaml -designs records
+stderr '^invalid.yaml'
+stderr '^records/0001-bad.md: design-record: '
+! stderr 'os.Getenv'
+
 -- go.mod --
 module example.com/m
 
@@ -57,3 +79,46 @@ import "os"
 
 // Name returns the name from the environment.
 func Name() string { return os.Getenv("NAME") }
+-- records/0001-bad.md --
+No front matter.
+-- invalid.yaml --
+version: 1
+-- base.txt --
+architecture/designs/0001-start.md
+-- base.yaml --
+version: 1
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: core
+    directory: internal/kernel
+    description: The core.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules:
+  - id: no-env
+    description: The core reads no environment variable.
+    scope:
+      layers: [core]
+      test_files: false
+    forbid_symbols: [os.Getenv]
+    fix: Pass the value in.
+-- want-both.txt --
+internal/core/core.go:6: no-env: use of os.Getenv breaks the rule: The core reads no environment variable.
+	fix: Pass the value in.
+records/0001-bad.md: design-record: the record has no valid front matter
+	fix: Name the record NNNN-slug.md, and start it with front matter that states its design number, its issue and its title.
+starchart: 2 findings
