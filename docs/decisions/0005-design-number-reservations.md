@@ -2,6 +2,8 @@
 
 Date: 2026-11-22.
 
+Record [0020](0020-issue-numbers-as-design-numbers.md) replaces this record.
+
 ## Context
 
 Each branch selects the next free design number when it starts, so two open branches can select the same number.

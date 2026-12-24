@@ -169,17 +169,17 @@ func TestRunReservations(t *testing.T) {
 	list := filepath.Join(dir, "reservations.txt")
 	fsys := fstest.MapFS{
 		"architecture/model.yaml":            {Data: []byte(fixtureModel)},
-		"architecture/designs/0001-start.md": {Data: []byte(fixtureRecord)},
+		"architecture/designs/0001-start.md": {Data: []byte(strings.Replace(fixtureRecord, "issue: 1", "issue: 3", 1))},
 	}
 	args := []string{"-code=false", "-reservations", list}
 	tests := []struct {
 		name, listing, stderr string
 		status                int
 	}{
-		{name: "reserved", listing: "refs/tags/design/0001\ttag\tissue: 1\n", status: 0},
+		{name: "reserved", listing: "refs/tags/design/0001\ttag\tissue: 3\n", status: 0},
 		{name: "empty", listing: "", status: 1, stderr: "design number 1 has no reservation tag design/0001"},
-		{name: "other issue", listing: "refs/tags/design/0001\ttag\tissue: 2\n", status: 1, stderr: "the reservation tag design/0001 names issue 2, but the front matter states issue 1"},
-		{name: "lightweight", listing: "refs/tags/design/0001\tcommit\tissue: 1\n", status: 1, stderr: "has no reservation tag"},
+		{name: "other issue", listing: "refs/tags/design/0001\ttag\tissue: 2\n", status: 1, stderr: "the reservation tag design/0001 names issue 2, but the front matter states issue 3"},
+		{name: "lightweight", listing: "refs/tags/design/0001\tcommit\tissue: 3\n", status: 1, stderr: "has no reservation tag"},
 		{name: "malformed", listing: "refs/tags/design/0001 tag\n", status: 1, stderr: "starchart: " + list + ": line 1: want the reference name"},
 	}
 	for _, tc := range tests {

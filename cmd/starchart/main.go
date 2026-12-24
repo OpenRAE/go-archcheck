@@ -13,7 +13,8 @@
 // flags must appear together. They require a new record file name for a
 // structural change. The base design list has one file name per line, as
 // "git ls-tree --name-only" prints them. With -reservations, the checker
-// reads a local list of tags and checks each record's design number and issue.
+// reads a local list of tags. Each record then needs the number of its issue,
+// or a tag that reserves its number for its issue.
 //
 // The view command writes declared architecture as offline HTML or versioned JSON
 // on stdout. By default, it reads only the model and does not load Go code or
@@ -251,7 +252,7 @@ func baseNames(listing []byte) []string {
 
 // checkRecords returns the findings of the design records. With
 // -reservations, it reads the reservations file by its operating system path
-// and checks the reservation of each record.
+// and checks the number of each record against its issue and the tags.
 func checkRecords(fsys fs.FS, opts options) ([]finding.Finding, error) {
 	var reservations map[int]int
 	if opts.reservations != "" {
