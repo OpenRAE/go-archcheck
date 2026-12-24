@@ -86,6 +86,11 @@ func TestCheckChange(t *testing.T) {
 		{name: "text only", head: textOnly, headNames: []string{"0001-a.md"}, want: 0},
 		{name: "structural with record", head: structural, headNames: []string{"0001-a.md", "0002-b.md"}, want: 0},
 		{name: "structural without record", head: structural, headNames: []string{"0001-a.md"}, want: 1},
+		{name: "rename only", head: base, headNames: []string{"0001-b.md"}, want: 0},
+		{name: "structural with rename", head: structural, headNames: []string{"0001-b.md"}, want: 1},
+		{name: "structural with used number", head: structural, headNames: []string{"0001-a.md", "0001-b.md"}, want: 1},
+		{name: "structural with rename and new number", head: structural, headNames: []string{"0001-b.md", "0002-c.md"}, want: 0},
+		{name: "structural with name without number", head: structural, headNames: []string{"0001-a.md", "notes.md"}, want: 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,8 +105,8 @@ func TestCheckChange(t *testing.T) {
 				wantFinding := finding.Finding{
 					Location: "model.yaml",
 					Rule:     finding.Record,
-					Message:  "the change alters the structure of the model, but it adds no design record",
-					Fix:      "Add a design record that states the reasons for the structural change, in the same change.",
+					Message:  "the change alters the structure of the model, but it adds no design record with a new number",
+					Fix:      "Add a design record with a new design number that states the reasons for the structural change, in the same change.",
 				}
 				if diff := cmp.Diff(wantFinding, got[0]); diff != "" {
 					t.Errorf("CheckChange() mismatch (-want +got):\n%s", diff)

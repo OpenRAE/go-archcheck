@@ -174,7 +174,9 @@ The `design` integer must match the number in the file name. Each record has a d
 
 The `issue` integer must be positive. The `title` must contain text.
 
-With `-base-model` and `-base-designs`, the checker reports a structural change with no new design record file name.
+With `-base-model` and `-base-designs`, the checker reports a structural change that adds no record with a new design number.
+A new slug for an existing design number is not a new record.
+
 The structural comparison ignores formatting, names, descriptions, technologies, reasons, and fix messages.
 It includes the model version and the ID, scope, exceptions and prohibitions of each rule.
 
