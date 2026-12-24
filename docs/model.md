@@ -178,7 +178,7 @@ With `-base-model` and `-base-designs`, the checker reports a structural change 
 The structural comparison ignores formatting, names, descriptions, technologies, reasons, and fix messages.
 It includes the model version and the ID, scope, exceptions and prohibitions of each rule.
 
-See [Reserve a design number](check-module.md#reserve-a-design-number) for the steps to get a number for a record.
+See [Number a design record](check-module.md#number-a-design-record) for the number of a new record.
 
 ## Design-number reservations
 
@@ -199,7 +199,10 @@ Each other line has the full tag reference, the object type, and the tag subject
 The reference must have the form `refs/tags/design/NNNN` with a number from `0001` to `9999`.
 
 The object type must be `tag` and the subject must be `issue: N` for the tag to match a record for issue `N`.
-The checker reports a finding for a record with a missing annotated tag or a different issue number.
+
+A record needs no tag when its design number is the same as its issue number.
+The checker reports a finding for any other record without an annotated tag.
+It also reports a finding when the tag of a record names a different issue or no issue.
 
 A malformed line or duplicate tag reference is an error. An empty file enables the check with zero reservations.
 See [Check reservation tags](check-module.md#check-reservation-tags) for the steps to write and use the file.

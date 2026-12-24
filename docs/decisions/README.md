@@ -11,7 +11,7 @@ The [architecture design records](../../architecture/designs) explain changes to
 | [0002](0002-schema-validation.md) | The JSON schema validates the structure of each model. See the [schema and components](../../architecture/designs/0002-schema-and-components.md). |
 | [0003](0003-custom-mechanisms.md) | Four small mechanisms stay custom, because no maintained library fits them. |
 | [0004](0004-dev-merge-queue.md) | Pull requests to `dev` merge through a merge queue. Replaced by 0009. |
-| [0005](0005-design-number-reservations.md) | Annotated tags in GitHub reserve design numbers. See the [reservation design](../../architecture/designs/0004-github-reservations.md). |
+| [0005](0005-design-number-reservations.md) | Annotated tags in GitHub reserve design numbers. Replaced by 0020. See the [reservation design](../../architecture/designs/0004-github-reservations.md). |
 | [0006](0006-optional-maintainer-workflows.md) | Forks and contributors need no maintainer services. |
 | [0007](0007-rename-to-go-archcheck.md) | The repository and the module are `go-archcheck`. Replaced by 0019. See the [module rename](../../architecture/designs/0005-rename-module.md). |
 | [0008](0008-documentation-by-reader-need.md) | The documentation has a separate page for each reader need. |
@@ -20,6 +20,7 @@ The [architecture design records](../../architecture/designs) explain changes to
 | [0014](0014-architecture-policy.md) | Model version 2 forbids import paths and method uses in the active build. See the [detailed design](../../architecture/architecture-policy.md). |
 | [0016](0016-system-boundaries.md) | Separate system models compare local import reports and preserve local authority. See the [detailed design](../../architecture/system-boundaries.md). |
 | [0019](0019-starchart.md) | The project and command use the name Starchart. See the [model changes](../../architecture/designs/0006-starchart.md). |
+| [0020](0020-issue-numbers-as-design-numbers.md) | The number of a new design record is its GitHub issue number. |
 
 ## Proposals
 
@@ -33,4 +34,4 @@ The records below apply to that module.
 
 | Path | Implementation files | Records |
 | --- | --- | --- |
-| `.` | [`architecture/model.yaml`](../../architecture/model.yaml), [`Makefile`](../../Makefile), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`scripts/check_config.py`](../../scripts/check_config.py), [`cmd/starchart/reserve.go`](../../cmd/starchart/reserve.go), [`cmd/starchart/system.go`](../../cmd/starchart/system.go), [`internal/code/policy.go`](../../internal/code/policy.go), [`schema/model-v2.schema.json`](../../schema/model-v2.schema.json), [`schema/system.schema.json`](../../schema/system.schema.json), [`schema/import-report.schema.json`](../../schema/import-report.schema.json) | 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0014, 0016, 0019 |
+| `.` | [`architecture/model.yaml`](../../architecture/model.yaml), [`Makefile`](../../Makefile), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`scripts/check_config.py`](../../scripts/check_config.py), [`cmd/starchart/reserve.go`](../../cmd/starchart/reserve.go), [`cmd/starchart/system.go`](../../cmd/starchart/system.go), [`internal/code/policy.go`](../../internal/code/policy.go), [`schema/model-v2.schema.json`](../../schema/model-v2.schema.json), [`schema/system.schema.json`](../../schema/system.schema.json), [`schema/import-report.schema.json`](../../schema/import-report.schema.json) | 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0014, 0016, 0019, 0020 |

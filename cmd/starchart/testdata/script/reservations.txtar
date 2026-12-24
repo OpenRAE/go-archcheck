@@ -2,7 +2,7 @@
 exec starchart -code=false
 stdout '^starchart: no findings$'
 
-# With -reservations, a record without an annotated reservation tag is a finding.
+# With -reservations, a record whose number is not its issue needs an annotated tag.
 exitcode 1 starchart -code=false -reservations missing.txt
 stderr '^architecture/designs/0002-layers.md: design-record: design number 2 has no reservation tag design/0002$'
 stderr '^starchart: 1 finding$'
@@ -15,6 +15,18 @@ stderr '^starchart: 1 finding$'
 # A tag for each record with the issue of the record meets the rule.
 exec starchart -code=false -reservations good.txt
 stdout '^starchart: no findings$'
+
+# A record whose number is the number of its issue needs no tag.
+cp issue.md architecture/designs/0133-issue.md
+exec starchart -code=false -reservations good.txt
+stdout '^starchart: no findings$'
+
+# One issue has a maximum of one record with its number.
+cp issue.md architecture/designs/0133-second.md
+exitcode 1 starchart -code=false -reservations good.txt
+stderr '^architecture/designs/0133-second.md: design-record: design number 133 is also used by 0133-issue.md$'
+stderr '^starchart: 1 finding$'
+rm architecture/designs/0133-second.md
 
 # A malformed file is an error.
 exitcode 1 starchart -code=false -reservations bad.txt
@@ -61,17 +73,23 @@ title: Start
 -- architecture/designs/0002-layers.md --
 ---
 design: 2
-issue: 2
+issue: 3
 title: Layers
+---
+-- issue.md --
+---
+design: 133
+issue: 133
+title: Issue
 ---
 -- missing.txt --
 refs/tags/design/0001	tag	issue: 1
-refs/tags/design/0002	commit	issue: 2
+refs/tags/design/0002	commit	issue: 3
 -- other.txt --
 refs/tags/design/0001	tag	issue: 9
-refs/tags/design/0002	tag	issue: 2
+refs/tags/design/0002	tag	issue: 3
 -- good.txt --
 refs/tags/design/0001	tag	issue: 1
-refs/tags/design/0002	tag	issue: 2
+refs/tags/design/0002	tag	issue: 3
 -- bad.txt --
 refs/tags/design/0001 tag issue: 1

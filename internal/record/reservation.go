@@ -91,6 +91,8 @@ func ParseReservations(listing []byte) (map[int]int, error) {
 
 // reservationDefect returns the defect of the reservation of a record with
 // number and issue, or "" when the reservation matches or the check is off.
+// A number that is the same as the issue needs no reservation, because GitHub
+// makes each issue number unique. A tag that names another issue still wins.
 func reservationDefect(reservations map[int]int, number, issue int) string {
 	if reservations == nil {
 		return ""
@@ -98,6 +100,9 @@ func reservationDefect(reservations map[int]int, number, issue int) string {
 	tag := ReservationTag(number)
 	reserved, ok := reservations[number]
 	if !ok {
+		if number == issue {
+			return ""
+		}
 		return fmt.Sprintf("design number %d has no reservation tag %s", number, tag)
 	}
 	if reserved == issue {

@@ -104,12 +104,13 @@ regression: $(REGRESSIONTEST)
 	$(MISE) exec -- $(CURDIR)/$(REGRESSIONTEST) -base "$${BASE_REV:-origin/dev}"
 
 # The checker checks its own model, records and code. With a base revision, a structural change
-# of the model needs a new design record. Each design record needs its reservation tag in origin.
+# of the model needs a new design record. The number of each new record is its issue number.
+# Only records 0001 to 0007 use reservation tags, so the list contains no other tag.
 # The fetch makes the local design/NNNN tags the same as the tags in origin.
 arch:
 	@mkdir -p .cache
 	git fetch --quiet --prune origin '+refs/tags/design/*:refs/tags/design/*'
-	git for-each-ref --format='%(refname)%09%(objecttype)%09%(contents:subject)' refs/tags/design/ > .cache/reservations.txt
+	git for-each-ref --format='%(refname)%09%(objecttype)%09%(contents:subject)' 'refs/tags/design/000[1-7]' > .cache/reservations.txt
 	@if [ -n "$$BASE_REV" ] && git cat-file -e "$$BASE_REV:architecture/model.yaml" 2>/dev/null; then \
 		git show "$$BASE_REV:architecture/model.yaml" > .cache/base-model.yaml; \
 		git ls-tree --name-only "$$BASE_REV" architecture/designs/ > .cache/base-designs.txt; \
