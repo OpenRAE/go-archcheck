@@ -11,6 +11,7 @@ import (
 	"golang.org/x/mod/module"
 
 	"github.com/autarchy-ai/starchart/internal/finding"
+	"github.com/autarchy-ai/starchart/schema"
 )
 
 // Validate returns the defects of a model that meets the schema. It checks
@@ -313,6 +314,18 @@ func (v *validator) checkForbids(r Rule) {
 			v.addf("rule %q has invalid symbol %q", r.ID, s)
 		}
 	}
+}
+
+// ValidLayerDirectory reports whether a layer can declare the directory.
+func ValidLayerDirectory(directory string) (bool, error) {
+	violations, err := schema.ValidateLayerDirectory(directory)
+	return err == nil && len(violations) == 0, err
+}
+
+// ValidComponentPackage reports whether a component can declare the exact import path.
+func ValidComponentPackage(path string) (bool, error) {
+	violations, err := schema.ValidateComponentPackage(path)
+	return err == nil && len(violations) == 0 && module.CheckImportPath(path) == nil, err
 }
 
 // LayerOf returns the layer that owns the package with the import path pkg.

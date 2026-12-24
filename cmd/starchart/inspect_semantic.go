@@ -13,6 +13,10 @@ func inspectionRenderer(ctx context.Context, dir string, opts inspectOptions) (f
 		r, err := code.InspectPath(ctx, dir, opts.tests, opts.from, opts.to)
 		return func(w io.Writer) error { return renderInspectionPath(w, r, opts.json) }, err
 	}
+	if opts.suggest {
+		r, err := inspectOwners(ctx, dir, opts)
+		return func(w io.Writer) error { return renderOwnershipInspection(w, r, opts.json) }, err
+	}
 	if opts.symbol != (code.Selector{}) {
 		r, err := code.InspectSymbol(ctx, dir, opts.tests, opts.symbol)
 		return func(w io.Writer) error { return renderSymbolInspection(w, r, opts.json) }, err
