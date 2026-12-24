@@ -1,0 +1,132 @@
+# Two offline modules supply their own evidence to the system check.
+env GOWORK=off
+env GOENV=off
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+env SHOP=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+env STOCK=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+env NESTED=cccccccccccccccccccccccccccccccccccccccc
+env LOCAL='{"consumer":"shop","provider":"stock","resolution":{"kind":"go","module":"example.org/stock","version":"v1.2.0","replacement":{"local":"stock"},"revision":"'$STOCK'"}}'
+env REMOTE='{"consumer":"shop","provider":"nested","resolution":{"kind":"go","module":"example.org/stock/nested","version":"v0.3.0","replacement":{"local":"nested"},"revision":"'$NESTED'"}}'
+cd stock
+exitcode 0 starchart inspect -report stock -revision $STOCK
+! stderr .
+cp stdout $WORK/stock.json
+cd nested
+exitcode 0 starchart inspect -report nested -revision $NESTED
+cp stdout $WORK/nested.json
+
+# The public packages of a replaced module and its nested module are permitted.
+cd $WORK/shop
+exitcode 0 starchart inspect -report shop -revision $SHOP -bind $LOCAL -bind $REMOTE
+! stderr .
+cp stdout $WORK/shop.json
+cd $WORK
+exitcode 0 starchart system -model system.yaml -report shop=shop.json -report stock=stock.json -report nested=nested.json -expect shop=$SHOP -expect stock=$STOCK -expect nested=$NESTED -bind $LOCAL -bind $REMOTE
+! stderr .
+stdout 'main.go:4:4 .*example.org/stock/api.* allow'
+stdout 'main.go:5:4 .*example.org/stock/nested/api.* allow'
+! grep $WORK shop.json
+! grep $WORK stock.json
+! grep $WORK nested.json
+
+# A private package is denied at its import site.
+cp private.txt shop/main.go
+cd shop
+exitcode 0 starchart inspect -report shop -revision $SHOP -bind $LOCAL -bind $REMOTE
+cp stdout $WORK/shop.json
+cd $WORK
+exitcode 1 starchart system -model system.yaml -report shop=shop.json -report stock=stock.json -report nested=nested.json -expect shop=$SHOP -expect stock=$STOCK -expect nested=$NESTED -bind $LOCAL -bind $REMOTE
+stdout 'main.go:6:4 example.org/stock/store deny$'
+stdout '^private-import main.go:6:4'
+
+# A selected version without a binding gives a gap at its import site.
+cd vendored
+exitcode 0 starchart inspect -report shop -revision $SHOP
+stdout '"module":"example.org/stock","version":"v1.2.0"}'
+cp stdout $WORK/shop.json
+cd $WORK
+exitcode 1 starchart system -model system.yaml -report shop=shop.json -report stock=stock.json -report nested=nested.json -expect shop=$SHOP -expect stock=$STOCK -expect nested=$NESTED
+stdout '^unresolved-provider shop -> stock main.go:3:10'
+stdout '^fix: Give the exact provider selection and revision in the report\. For a Go report, use starchart inspect -bind\.$'
+
+-- system.yaml --
+version: "1"
+units:
+  - {id: shop, repo: team/shop, language: go, root: example.org/shop}
+  - {id: stock, repo: team/stock, language: go, root: example.org/stock}
+  - {id: nested, repo: team/stock, language: go, root: example.org/stock/nested}
+interfaces:
+  - {owner: stock, id: read, imports: [example.org/stock/api]}
+  - {owner: nested, id: read, imports: [example.org/stock/nested/api]}
+permissions:
+  - {consumer: shop, provider: stock, interface: read}
+  - {consumer: shop, provider: nested, interface: read}
+services: []
+-- shop/go.mod --
+module example.org/shop
+
+go 1.27.0
+
+require (
+	example.org/stock v1.2.0
+	example.org/stock/nested v0.3.0
+)
+
+replace (
+	example.org/stock => ../stock
+	example.org/stock/nested => ../stock/nested
+)
+-- shop/main.go --
+package main
+
+import (
+	_ "example.org/stock/api"
+	_ "example.org/stock/nested/api"
+)
+
+func main() {}
+-- private.txt --
+package main
+
+import (
+	_ "example.org/stock/api"
+	_ "example.org/stock/nested/api"
+	_ "example.org/stock/store"
+)
+
+func main() {}
+-- stock/go.mod --
+module example.org/stock
+
+go 1.27.0
+-- stock/api/api.go --
+package api
+-- stock/store/store.go --
+package store
+-- stock/nested/go.mod --
+module example.org/stock/nested
+
+go 1.27.0
+-- stock/nested/api/api.go --
+package api
+-- vendored/go.mod --
+module example.org/shop
+
+go 1.27.0
+
+require example.org/stock v1.2.0
+-- vendored/main.go --
+package main
+
+import _ "example.org/stock/api"
+
+func main() {}
+-- vendored/vendor/modules.txt --
+# example.org/stock v1.2.0
+## explicit; go 1.27.0
+example.org/stock/api
+-- vendored/vendor/example.org/stock/api/api.go --
+package api

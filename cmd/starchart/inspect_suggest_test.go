@@ -25,7 +25,7 @@ func TestParseInspectSuggest(t *testing.T) {
 		{[]string{"-model", "a.yaml", "-suggest=false", "-suggest=true", "-model", "b.yaml", "--"}, inspectOptions{suggest: true, model: "b.yaml"}},
 		{[]string{"-suggest", "-suggest=false"}, inspectOptions{}},
 	} {
-		if got, err := parseInspect(tc.args); err != nil || got != tc.want {
+		if got, err := parseInspect(tc.args); err != nil || !equalOptions(got, tc.want) {
 			t.Errorf("parse(%q) = %+v, %v", tc.args, got, err)
 		}
 	}
@@ -55,7 +55,7 @@ func TestParseInspectSuggestConflicts(t *testing.T) {
 		{"-suggest", "-model", "a b.yaml"},
 		{"-suggest", "-model", "../m.yaml", "-model", "m.yaml"},
 	} {
-		if got, err := parseInspect(args); !errors.Is(err, errInspectArguments) || got != (inspectOptions{}) {
+		if got, err := parseInspect(args); !errors.Is(err, errInspectArguments) || !equalOptions(got, inspectOptions{}) {
 			t.Errorf("parse(%q) = %+v, %v", args, got, err)
 		}
 	}

@@ -13,6 +13,9 @@ func inspectionRenderer(ctx context.Context, dir string, opts inspectOptions) (f
 		r, err := code.InspectPath(ctx, dir, opts.tests, opts.from, opts.to)
 		return func(w io.Writer) error { return renderInspectionPath(w, r, opts.json) }, err
 	}
+	if opts.report.unit != "" {
+		return inspectImports(ctx, dir, opts)
+	}
 	if opts.suggest {
 		r, err := inspectOwners(ctx, dir, opts)
 		return func(w io.Writer) error { return renderOwnershipInspection(w, r, opts.json) }, err

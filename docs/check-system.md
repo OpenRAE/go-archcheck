@@ -16,13 +16,50 @@ A system permission cannot change a local result.
 The [system reference](system.md) specifies the input and result formats.
 The [example files](../cmd/starchart/testdata/system) contain version 1 fixtures.
 
-This command supplies no report producer.
+`starchart system` does not make reports.
+For a Go module, use the [Go import report](#make-a-go-import-report).
+For a Python package, supply a report from a different producer.
 
 CI must supply the expected revisions and dependency bindings independently of the reports.
 Use full Git object IDs from the checked source revisions.
 
 For each dependency, include the exact selection, replacement and provider revision in its binding.
 Keep the input files stable while the command runs.
+
+## Make a Go import report
+
+Do these steps for each Go unit in its own checkout.
+
+1. Go to the module root.
+2. Set `GOOS`, `GOARCH` and `CGO_ENABLED` for the configuration to check.
+3. Write one binding for each declared unit that the module imports.
+4. Run the command with the unit ID, the checkout revision and the bindings.
+5. Put the output file below the working directory of the comparison.
+
+```sh
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 starchart inspect \
+  -report shop -revision aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  -bind '{"consumer":"shop","provider":"stock","resolution":{"kind":"go","module":"example.org/stock","version":"v1.2.0","revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}' \
+  > consumer.json
+```
+
+Use the same binding values for `starchart system`.
+Add `-tests` to include the test files.
+
+If a `replace` directive selects a local directory, add the provider ID to the binding.
+Make sure that the directory is the checkout of that provider at the bound revision.
+
+```json
+{"consumer":"shop","provider":"stock","resolution":{"kind":"go","module":"example.org/stock","version":"v1.2.0","replacement":{"local":"stock"},"revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+```
+
+The command can run Go build tools.
+Read [safe operation](check-module.md#inspect-the-current-build) before you use it on an untrusted module.
+
+An import without an equal binding stays in the report without a revision.
+The comparison then gives `unresolved-provider` at the import site.
+
+The report contains module paths, relative file names and unit IDs. It contains no checkout directory.
 
 ## Run the comparison
 
@@ -42,7 +79,7 @@ Use `starchart system -help` to see the flags and exit codes.
 CI must accept only a complete result with status 0.
 
 The command reads explicit local files only.
-It does not load packages, run adapters, download contracts or read credentials.
+`starchart system` does not load packages, run adapters, download contracts or read credentials.
 
 Paths in reports and service references are data.
 
@@ -57,7 +94,7 @@ Paths in reports and service references are data.
 | `revision-mismatch` | Generate the report at the expected revision. |
 | `missing-binding`, `invalid-binding` | Supply the exact selection and provider revision from CI. |
 | `incomplete-coverage`, `insufficient-detail` | Supply complete evidence with exact import targets. |
-| `unresolved-provider` | Correct the native root, selection or provider revision. |
+| `unresolved-provider` | Give the exact provider selection and revision in the report. For a Go report, add the binding to `starchart inspect`. |
 | `duplicate-input`, `unknown-unit` | Correct duplicate inputs or unit references. |
 | `invalid-model`, `invalid-report`, `unsupported-version` | Correct the input against its version 1 schema. |
 | `input-error` | Use a readable regular file below the working directory. |

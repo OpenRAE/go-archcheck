@@ -15,11 +15,11 @@ import (
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path]]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -report UNIT -revision REV [-bind JSON]...]"
 const inspectHelp = inspectUsage + "\n" +
 	"Inspect one Go build in the current module.\n" +
 	"With no query, show packages and direct imports.\n" +
-	"  -tests               Include separate test variants for inventory, -symbol, -path or -suggest.\n" +
+	"  -tests               Include separate test variants for inventory, -symbol, -path, -suggest or -report.\n" +
 	"  -json                Write JSON. Each report has its own version.\n" +
 	"  -symbol selector     Show a declaration and its uses in this module.\n" +
 	"  -type selector       Check the value and pointer against -interface.\n" +
@@ -31,6 +31,9 @@ const inspectHelp = inspectUsage + "\n" +
 	"  -edge FROM:TO        With -components, show one dependency and its shortest return path.\n" +
 	"  -suggest             Show candidate layers and component owners.\n" +
 	"  -model path          With -suggest, compare the packages with a local model.\n" +
+	"  -report UNIT         Write the import report of this module for starchart system.\n" +
+	"  -revision REV        With -report, give the checkout revision of this module.\n" +
+	"  -bind JSON           With -report, give the revision of one selected module. Repeat for each module.\n" +
 	"Use -components without -tests or another query. It reads architecture/model.yaml.\n" +
 	"Use only one of -component, -base and -edge.\n" +
 	"Write FILE with starchart inspect -components -json in the base checkout.\n" +
@@ -48,9 +51,16 @@ const inspectHelp = inspectUsage + "\n" +
 	"TO can also be a direct import of any package in the module, except C.\n" +
 	"The search stops at packages outside the inventory.\n" +
 	"Use -suggest without selectors. Give the model path relative to the module root.\n" +
+	"Use -report with -revision and without -json or another query. It always writes JSON.\n" +
+	"Set GOOS, GOARCH and CGO_ENABLED for -report.\n" +
+	"REV is a full Git object ID. JSON is a -bind value of starchart system for consumer UNIT.\n" +
+	"Without a binding, the report gives no provider revision and the system check reports a gap.\n" +
 	"A gap identifies a limit of the evidence.\n"
 
-var errInspectArguments = errors.New("invalid arguments")
+var (
+	errInspectArguments = errors.New("invalid arguments")
+	errInspectBinding   = errors.New("invalid binding")
+)
 
 type inspectOptions struct {
 	tests, json, path  bool
@@ -61,6 +71,7 @@ type inspectOptions struct {
 	edgeFrom, edgeTo   string
 	symbol, typ, iface code.Selector
 	from, to           code.InspectionSelector
+	report             reportOptions
 }
 
 func parseInspect(args []string) (inspectOptions, error) {
@@ -82,6 +93,9 @@ func parseInspect(args []string) (inspectOptions, error) {
 		if err := parseInspectPath(flags.Args(), &opts); err != nil {
 			return inspectOptions{}, err
 		}
+	}
+	if err := opts.report.bind(); err != nil {
+		return inspectOptions{}, err
 	}
 	return opts, nil
 }
@@ -116,17 +130,18 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 		return nil
 	})
 	flags.BoolVar(&opts.components, "components", false, "")
-	nonempty := func(dst *string) func(string) error {
+	valid := func(dst *string, check func(string) bool) func(string) error {
 		return func(value string) error {
-			if value == "" {
+			if !check(value) {
 				return errInspectArguments
 			}
 			*dst = value
 			return nil
 		}
 	}
-	flags.Func("component", "", nonempty(&opts.component))
-	flags.Func("base", "", nonempty(&opts.base))
+	nonempty := func(value string) bool { return value != "" }
+	flags.Func("component", "", valid(&opts.component, nonempty))
+	flags.Func("base", "", valid(&opts.base, nonempty))
 	flags.Func("edge", "", func(value string) error {
 		from, to, _ := strings.Cut(value, ":")
 		if from == "" || to == "" {
@@ -135,13 +150,19 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 		opts.edgeFrom, opts.edgeTo = from, to
 		return nil
 	})
+	flags.Func("report", "", valid(&opts.report.unit, model.ValidUnitID))
+	flags.Func("revision", "", valid(&opts.report.revision, model.ValidRevision))
+	flags.Func("bind", "", func(value string) error {
+		opts.report.arguments = append(opts.report.arguments, value)
+		return nil
+	})
 	return flags
 }
 
 func validateInspectQueries(opts inspectOptions) error {
 	hasSymbol, hasType, hasInterface := opts.symbol != (code.Selector{}), opts.typ != (code.Selector{}), opts.iface != (code.Selector{})
 	queries := 0
-	for _, active := range []bool{hasSymbol, hasType || hasInterface, opts.path, opts.components, opts.suggest} {
+	for _, active := range []bool{hasSymbol, hasType || hasInterface, opts.path, opts.components, opts.suggest, opts.report.unit != ""} {
 		if active {
 			queries++
 		}
@@ -151,6 +172,9 @@ func validateInspectQueries(opts inspectOptions) error {
 	}
 	if opts.model != "" && !opts.suggest {
 		return errInspectArguments
+	}
+	if err := opts.report.validate(opts.json); err != nil {
+		return err
 	}
 	return validateComponentQueries(opts)
 }
@@ -206,7 +230,7 @@ func runInspect(ctx context.Context, args []string, fsys fs.FS, dir string, stdo
 	if err != nil {
 		message := inspectHelp
 		if !errors.Is(err, flag.ErrHelp) {
-			message = "starchart inspect: invalid arguments\n" + message
+			message = "starchart inspect: " + err.Error() + "\n" + message
 		}
 		if err = inspectMessage(stderr, message); err != nil {
 			return 1
@@ -235,7 +259,7 @@ func inspectionDiagnostic(err error) string {
 		code.ErrInspectionRoot, code.ErrInspectionIncomplete, code.ErrInspectionNoMatch, code.ErrInspectionAmbiguous,
 		code.ErrInspectionInterface, code.ErrInspectionSource, code.ErrInspectionTarget,
 		code.ErrComponentsEmpty, code.ErrComponentUnknown, code.ErrComponentModule, code.ErrComponentNoOwner, code.ErrComponentEdge,
-		errInspectModel,
+		code.ErrImportScope, code.ErrImportReport, errInspectModel,
 	} {
 		if errors.Is(err, known) {
 			return known.Error()

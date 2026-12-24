@@ -7,13 +7,16 @@ import (
 	"flag"
 	"io"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/autarchy-ai/starchart/internal/code"
 )
 
-const wantInspectHelp = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path]]\nInspect one Go build in the current module.\nWith no query, show packages and direct imports.\n  -tests               Include separate test variants for inventory, -symbol, -path or -suggest.\n  -json                Write JSON. Each report has its own version.\n  -symbol selector     Show a declaration and its uses in this module.\n  -type selector       Check the value and pointer against -interface.\n  -interface selector  Select the interface for -type.\n  -path                Show one shortest import path and its source sites.\n  -components          Show incoming and outgoing component dependencies for the production build.\n  -component ID        With -components, show one component and its incoming and outgoing edges.\n  -base FILE           With -components, show the changes since the component report in FILE.\n  -edge FROM:TO        With -components, show one dependency and its shortest return path.\n  -suggest             Show candidate layers and component owners.\n  -model path          With -suggest, compare the packages with a local model.\nUse -components without -tests or another query. It reads architecture/model.yaml.\nUse only one of -component, -base and -edge.\nWrite FILE with starchart inspect -components -json in the base checkout.\nFILE must be a regular file below the current directory. Use forward slashes.\nUse only letters, digits, _, . and - in each part of the name.\nSet GOOS, GOARCH and CGO_ENABLED to the same values for both reports.\nUse import/path.Name or, for -symbol only, import/path.Receiver.Method.\nOmit the pointer star. Use -type and -interface together without -tests.\nUse -path alone with two package selectors after all flags.\nUse a package path for production, also with -tests.\nFor a test variant, use -tests and PATH:VARIANT:FORTEST.\nUse internal, external or recompiled for VARIANT.\nUse the package path under test for FORTEST.\nFROM must be in the module.\nTO can also be a direct import of any package in the module, except C.\nThe search stops at packages outside the inventory.\nUse -suggest without selectors. Give the model path relative to the module root.\nA gap identifies a limit of the evidence.\n"
+const wantInspectHelp = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -report UNIT -revision REV [-bind JSON]...]\nInspect one Go build in the current module.\nWith no query, show packages and direct imports.\n  -tests               Include separate test variants for inventory, -symbol, -path, -suggest or -report.\n  -json                Write JSON. Each report has its own version.\n  -symbol selector     Show a declaration and its uses in this module.\n  -type selector       Check the value and pointer against -interface.\n  -interface selector  Select the interface for -type.\n  -path                Show one shortest import path and its source sites.\n  -components          Show incoming and outgoing component dependencies for the production build.\n  -component ID        With -components, show one component and its incoming and outgoing edges.\n  -base FILE           With -components, show the changes since the component report in FILE.\n  -edge FROM:TO        With -components, show one dependency and its shortest return path.\n  -suggest             Show candidate layers and component owners.\n  -model path          With -suggest, compare the packages with a local model.\n  -report UNIT         Write the import report of this module for starchart system.\n  -revision REV        With -report, give the checkout revision of this module.\n  -bind JSON           With -report, give the revision of one selected module. Repeat for each module.\nUse -components without -tests or another query. It reads architecture/model.yaml.\nUse only one of -component, -base and -edge.\nWrite FILE with starchart inspect -components -json in the base checkout.\nFILE must be a regular file below the current directory. Use forward slashes.\nUse only letters, digits, _, . and - in each part of the name.\nSet GOOS, GOARCH and CGO_ENABLED to the same values for both reports.\nUse import/path.Name or, for -symbol only, import/path.Receiver.Method.\nOmit the pointer star. Use -type and -interface together without -tests.\nUse -path alone with two package selectors after all flags.\nUse a package path for production, also with -tests.\nFor a test variant, use -tests and PATH:VARIANT:FORTEST.\nUse internal, external or recompiled for VARIANT.\nUse the package path under test for FORTEST.\nFROM must be in the module.\nTO can also be a direct import of any package in the module, except C.\nThe search stops at packages outside the inventory.\nUse -suggest without selectors. Give the model path relative to the module root.\nUse -report with -revision and without -json or another query. It always writes JSON.\nSet GOOS, GOARCH and CGO_ENABLED for -report.\nREV is a full Git object ID. JSON is a -bind value of starchart system for consumer UNIT.\nWithout a binding, the report gives no provider revision and the system check reports a gap.\nA gap identifies a limit of the evidence.\n"
 
 func TestInspectUsage(t *testing.T) {
 	for _, tc := range []struct {
@@ -41,7 +44,7 @@ func TestInspectUsage(t *testing.T) {
 
 func TestGeneralHelpInspection(t *testing.T) {
 	_, _, errOut := runCommand(t, []string{"-h"}, nil)
-	if !strings.Contains(errOut, "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path]]\n") {
+	if !strings.Contains(errOut, "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -report UNIT -revision REV [-bind JSON]...]\n") {
 		t.Fatalf("help = %q", errOut)
 	}
 }
@@ -55,6 +58,10 @@ func TestInspectRootDiagnostic(t *testing.T) {
 	if status := run(t.Context(), []string{"inspect"}, nil, "/no/such/private-marker", testEnv(""), io.Discard, failWriter{}); status != 1 {
 		t.Fatalf("failed diagnostic = %d", status)
 	}
+}
+
+func equalOptions(a, b inspectOptions) bool {
+	return cmp.Equal(a, b, cmp.Exporter(func(reflect.Type) bool { return true }))
 }
 
 func TestParseInspect(t *testing.T) {
@@ -188,17 +195,17 @@ func TestInspectCommand(t *testing.T) {
 }
 
 func FuzzParseInspect(f *testing.F) {
-	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "-symbol=a/b.T.M -tests", "-type=a/b.T -interface=a/b.I -tests=false", "-symbol=", "-symbol=a/b.F -type=a/b.T", "\xff", "-path example.com/m example.com/m/z", "-tests -path example.com/m:internal:example.com/m example.com/m", "-path ../m example.com/m", "-path example.com/... -overlay=x", "-tests -path m:external: m", "-path=false --", "-path m::n m", "-path m m:production:n", "-components", "-components -component=a -json", "-component a", "-components -component=", "-components -tests=false -path=false", "-components=false -component a", "-components -base b.json", "-components -edge a:b -json", "-components -edge a: -base b", "-edge a:b", "-components -base =", "-suggest -model architecture/model.yaml -tests -json", "-suggest -model ../m.yaml", "-suggest -model=-json", "-model m.yaml", "-suggest -path m m", "-suggest=false -model m.yaml", "-suggest -components"} {
+	for _, seed := range []string{"", "-json", "-tests -json", "--tests=false --json=true --", "-h", "-unknown", "-json=private-marker", "-- operand", "-json true", "-symbol=a/b.T.M -tests", "-type=a/b.T -interface=a/b.I -tests=false", "-symbol=", "-symbol=a/b.F -type=a/b.T", "\xff", "-path example.com/m example.com/m/z", "-tests -path example.com/m:internal:example.com/m example.com/m", "-path ../m example.com/m", "-path example.com/... -overlay=x", "-tests -path m:external: m", "-path=false --", "-path m::n m", "-path m m:production:n", "-components", "-components -component=a -json", "-component a", "-components -component=", "-components -tests=false -path=false", "-components=false -component a", "-components -base b.json", "-components -edge a:b -json", "-components -edge a: -base b", "-edge a:b", "-components -base =", "-suggest -model architecture/model.yaml -tests -json", "-suggest -model ../m.yaml", "-suggest -model=-json", "-model m.yaml", "-suggest -path m m", "-suggest=false -model m.yaml", "-suggest -components", "-report shop -revision " + shopRevision + " -bind " + stockBinding, "-report shop -bind {} -revision " + shopRevision, "-report shop -json", "-bind {}", "-revision ="} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {
 		args := strings.Fields(input)
 		a, errA := parseInspect(args)
 		b, errB := parseInspect(args)
-		if a != b || !errors.Is(errA, errB) {
+		if !equalOptions(a, b) || !errors.Is(errA, errB) {
 			t.Fatalf("nondeterministic parser")
 		}
-		if errA != nil && !errors.Is(errA, flag.ErrHelp) && !errors.Is(errA, errInspectArguments) {
+		if errA != nil && !errors.Is(errA, flag.ErrHelp) && !errors.Is(errA, errInspectArguments) && !errors.Is(errA, errInspectBinding) {
 			t.Fatalf("unexpected category: %v", errA)
 		}
 	})

@@ -129,6 +129,40 @@ An unknown provider in a binding cannot block other pairs.
 Independent checks continue.
 External imports remain subject to local checks.
 
+## Go import reports
+
+`starchart inspect -report UNIT -revision REV [-bind JSON]...` makes the report of one Go build.
+The [inspection reference](model.md#import-reports) gives the flags and messages.
+
+The report uses the module that Go selected for each import.
+A nested module is thus a separate provider.
+
+| Selected module | Resolution |
+| --- | --- |
+| Standard library | `standard` |
+| Report module or workspace module | `go` with version `local` |
+| Versioned module | `go` with the selected version |
+| Versioned replacement | `go` with the original module, its version and the replacement module and version |
+| Local replacement | `go` with the original module, its version and the provider ID of the binding |
+
+A binding adds its revision only if its module, version and replacement equal the build selection.
+Without an equal binding, a local replacement gives `unknown`. Other selections have no revision.
+
+A local replacement also gives `unknown` in these cases:
+
+- The `go.mod` file of the directory declares a different module path.
+- The build uses the `vendor` directory, so Go gives no module directory.
+
+The report has complete coverage in all these cases.
+The comparison gives an `unresolved-provider` gap for each `unknown` import.
+It gives the same gap for an import from a declared unit without a revision.
+
+The source of an external test package is the package under test.
+The report omits the pseudo-import `C`.
+
+The producer version is `devel` for a build without a module version.
+The command writes only a report that the comparison accepts.
+
 ## Results and limits
 
 Text has four sections: `Observed imports`, `Declared services`, `Findings` and `Coverage gaps`.
