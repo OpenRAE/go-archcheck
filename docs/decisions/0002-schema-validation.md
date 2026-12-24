@@ -1,6 +1,6 @@
 # 0002: The JSON schema validates the structure of each model
 
-Date: 2026-11-01.
+Date: 2026-11-01. See the [schema and components](../../architecture/designs/0002-schema-and-components.md).
 
 ## Context
 
