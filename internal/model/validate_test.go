@@ -148,6 +148,70 @@ func TestComponentLayer(t *testing.T) {
 	}
 }
 
+func TestValidateReachablePatterns(t *testing.T) {
+	const module = "example.com/shop"
+	for _, tc := range []struct {
+		pattern string
+		valid   bool
+	}{
+		{module, true}, {module + "/...", true}, {module + "/internal/core", true}, {module + "/internal/core/...", true},
+		{"", false}, {"...", false}, {"./...", false}, {"../store", false}, {"/" + module, false}, {"-tags=x", false},
+		{module + "/../other", false}, {module + "/.../core", false}, {module + "/.../...", false}, {module + "/core...", false},
+		{module + "/st...ore", false}, {module + "/st...ore/...", false}, {module + "/v1..2/...", true},
+		{module + "/", false}, {module + "/a b", false}, {module + "/a\n", false}, {module + `\a`, false},
+		{module + "s/core", false}, {"example.com/other", false}, {"net/http", false},
+	} {
+		m := mustParse(t, versionTwoYAML())
+		m.Rules[0].ForbidReachable = []string{tc.pattern}
+		got := Validate(m, "model.yaml")
+		if tc.valid != (len(got) == 0) || !tc.valid && !hasMessage(got, `of rule "no-exec" is not an import path in module`) {
+			t.Errorf("Validate() of pattern %q = %v, want valid = %t", tc.pattern, got, tc.valid)
+		}
+	}
+}
+
+func TestValidateMethodSelectors(t *testing.T) {
+	valid := Method{Package: "net/http", Receiver: "Client", Name: "Do"}
+	for _, tc := range []struct {
+		change func(*Method)
+		field  string
+	}{
+		{func(*Method) {}, ""},
+		{func(m *Method) { m.Package = "example.com/api.v2" }, ""},
+		{func(m *Method) { m.Receiver = "client" }, ""},
+		{func(m *Method) { m.Package = "net/..." }, "package"},
+		{func(m *Method) { m.Package = "example.com/st...ore" }, "package"},
+		{func(m *Method) { m.Package = "../http" }, "package"},
+		{func(m *Method) { m.Package = "-toolexec=x" }, "package"},
+		{func(m *Method) { m.Package = "" }, "package"},
+		{func(m *Method) { m.Receiver = "*Client" }, "receiver"},
+		{func(m *Method) { m.Receiver = "Client[int]" }, "receiver"},
+		{func(m *Method) { m.Receiver = "http.Client" }, "receiver"},
+		{func(m *Method) { m.Receiver = "_" }, "receiver"},
+		{func(m *Method) { m.Receiver = "type" }, "receiver"},
+		{func(m *Method) { m.Receiver = "" }, "receiver"},
+		{func(m *Method) { m.Name = "do" }, "method"},
+		{func(m *Method) { m.Name = "Do()" }, "method"},
+		{func(m *Method) { m.Name = "Client.Do" }, "method"},
+		{func(m *Method) { m.Name = "" }, "method"},
+	} {
+		method := valid
+		tc.change(&method)
+		m := mustParse(t, versionTwoYAML())
+		m.Rules[0].ForbidMethods = []Method{method}
+		got := Validate(m, "model.yaml")
+		if tc.field == "" {
+			if len(got) != 0 {
+				t.Errorf("Validate() of %+v = %v, want no findings", method, got)
+			}
+			continue
+		}
+		if len(got) != 1 || !hasMessage(got, `rule "no-exec" has invalid forbid_methods `+tc.field+" ") {
+			t.Errorf("Validate() of %+v = %v, want one finding for the %s", method, got, tc.field)
+		}
+	}
+}
+
 func TestSuggestPackageConstraints(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

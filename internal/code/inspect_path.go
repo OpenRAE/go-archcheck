@@ -90,32 +90,52 @@ type inspectionPredecessor struct {
 }
 
 func shortestInspectionPath(ctx context.Context, edges map[InspectionSelector][]InspectionStep, from, to InspectionSelector) ([]InspectionStep, bool, error) {
+	found := false
+	previous, _, err := searchInspectionPaths(ctx, from, func(p InspectionSelector) []InspectionStep { return edges[p] }, func(p InspectionSelector) bool {
+		found = p == to
+		return found
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if !found {
+		return []InspectionStep{}, false, nil
+	}
+	return reconstructInspectionPath(ctx, previous, from, to)
+}
+
+// searchInspectionPaths visits the packages that from can reach in
+// breadth-first order, until stop accepts one. It returns the last step of
+// one shortest path to each package, and the packages in the order that the
+// search reached them, with from first. The order of the steps that next
+// gives decides between paths of equal length.
+func searchInspectionPaths(ctx context.Context, from InspectionSelector, next func(InspectionSelector) []InspectionStep, stop func(InspectionSelector) bool) (map[InspectionSelector]inspectionPredecessor, []InspectionSelector, error) {
 	queue := []InspectionSelector{from}
 	previous := map[InspectionSelector]inspectionPredecessor{from: {}}
 	for head := 0; head < len(queue); head++ {
 		if err := ctx.Err(); err != nil {
-			return nil, false, err
+			return nil, nil, err
 		}
 		current := queue[head]
-		if current == to {
-			return reconstructInspectionPath(ctx, previous, from, to)
+		if stop(current) {
+			return previous, queue, nil
 		}
-		for _, step := range edges[current] {
+		for _, step := range next(current) {
 			if err := ctx.Err(); err != nil {
-				return nil, false, err
+				return nil, nil, err
 			}
-			next := step.To.Selector()
-			if _, seen := previous[next]; seen {
+			to := step.To.Selector()
+			if _, seen := previous[to]; seen {
 				continue
 			}
-			previous[next] = inspectionPredecessor{from: current, step: step}
-			queue = append(queue, next)
+			previous[to] = inspectionPredecessor{from: current, step: step}
+			queue = append(queue, to)
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
-	return []InspectionStep{}, false, nil
+	return previous, queue, nil
 }
 
 func reconstructInspectionPath(ctx context.Context, previous map[InspectionSelector]inspectionPredecessor, from, to InspectionSelector) ([]InspectionStep, bool, error) {

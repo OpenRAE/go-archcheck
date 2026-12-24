@@ -242,7 +242,7 @@ The checker uses the package owner, layer, test support, test file and import ru
 This includes external grants, component permissions, exceptions and custom import rules.
 
 The report concerns dependencies.
-The ordinary check also examines symbols and design records.
+The ordinary check also examines symbols, path and method rules, and design records.
 
 Only the ordinary check examines other ports, unread files and patterns without packages.
 The selected check does not use a filter on rule IDs.

@@ -303,6 +303,10 @@ func (v *validator) checkScope(r Rule, layers map[string]bool) {
 	}
 }
 
+// ellipsis is the wildcard of a package pattern. Go accepts it inside an import
+// path, where a version 2 selector would match only that literal path.
+const ellipsis = "..."
+
 func (v *validator) checkForbids(r Rule) {
 	for _, p := range r.ForbidImports {
 		if module.CheckImportPath(strings.TrimSuffix(p, "/...")) != nil {
@@ -313,6 +317,31 @@ func (v *validator) checkForbids(r Rule) {
 		if !validSymbol(s) {
 			v.addf("rule %q has invalid symbol %q", r.ID, s)
 		}
+	}
+	for _, p := range r.ForbidReachable {
+		what := fmt.Sprintf("forbid_reachable pattern %q of rule %q", p, r.ID)
+		if strings.Contains(strings.TrimSuffix(p, "/..."), ellipsis) {
+			v.addf("%s is not an import path in module %q", what, v.model.Module)
+			continue
+		}
+		v.checkPackagePattern(what, p)
+	}
+	for _, m := range r.ForbidMethods {
+		v.checkMethod(r, m)
+	}
+}
+
+// checkMethod checks the parts of a method selector. A type can be
+// unexported, because an exported function can return it.
+func (v *validator) checkMethod(r Rule, m Method) {
+	if module.CheckImportPath(m.Package) != nil || strings.Contains(m.Package, ellipsis) {
+		v.addf("rule %q has invalid forbid_methods package %q", r.ID, m.Package)
+	}
+	if !token.IsIdentifier(m.Receiver) || m.Receiver == "_" {
+		v.addf("rule %q has invalid forbid_methods receiver %q", r.ID, m.Receiver)
+	}
+	if !token.IsIdentifier(m.Name) || !token.IsExported(m.Name) {
+		v.addf("rule %q has invalid forbid_methods method %q", r.ID, m.Name)
 	}
 }
 

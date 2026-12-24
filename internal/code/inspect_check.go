@@ -103,7 +103,7 @@ type observer struct {
 func (o *observer) observe(p InspectionPackage, selector InspectionSelector, occurrences []inspectionOccurrence) (ObservedPackage, error) {
 	// An external test belongs to the package that it tests, as in Package.
 	policy := Package{Path: p.Path}
-	if p.Variant == "external" {
+	if p.Variant == externalVariant {
 		policy.Path = selector.ForTest
 	}
 	observed := ObservedPackage{Source: o.graph.endpoints[selector], Imports: make([]ObservedImport, 0, len(occurrences))}

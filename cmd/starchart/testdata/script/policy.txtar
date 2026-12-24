@@ -1,0 +1,347 @@
+# Path and method findings give each source site, the rule and its fix.
+env GOOS=linux
+exitcode 1 starchart
+! stdout .
+cmp stderr want.txt
+
+# The same input gives the same output.
+exitcode 1 starchart
+cmp stderr want.txt
+
+# The rules use only the active build. The import of the store is not in this one.
+env GOOS=windows
+exitcode 1 starchart
+cmp stderr want-windows.txt
+env GOOS=linux
+
+# Without the code check, the model and the records have no findings.
+exec starchart -code=false
+stdout '^starchart: no findings$'
+
+# The view shows the model version and no rules.
+exec starchart view -format json
+stdout '"report_version":1,"model_version":2'
+! stdout 'service-storage'
+
+# A version upgrade needs a new design record, also without a new prohibition.
+exitcode 1 starchart -code=false -base-model base/model.yaml -base-designs base/designs.txt
+stderr 'adds no design record'
+exitcode 1 starchart -code=false -model upgrade.yaml -base-model base/model.yaml -base-designs base/designs.txt
+stderr 'adds no design record'
+exec starchart -code=false -model base/model.yaml -base-model base/model.yaml -base-designs base/designs.txt
+cp base/0002-upgrade.md architecture/designs/0002-upgrade.md
+exec starchart -code=false -base-model base/model.yaml -base-designs base/designs.txt
+stdout '^starchart: no findings$'
+
+# An invalid selector stops the check before the load, which would fail here.
+cp testdata/broken.txt service/broken.go
+exitcode 1 starchart -model invalid.yaml
+! stdout .
+cmp stderr want-invalid.txt
+
+# A version 1 model rejects a version 2 field.
+exitcode 1 starchart -model old-version.yaml
+stderr 'the value at "/rules/0" breaks the schema: additional properties ''forbid_reachable'' not allowed'
+
+# A load error gives no findings and no success line.
+exitcode 1 starchart
+! stdout .
+! stderr 'service-storage'
+rm service/broken.go
+
+# A repaired module meets the rules.
+cp testdata/repaired.txt service/s.go
+exec starchart
+stdout '^starchart: no findings$'
+! stderr .
+
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- architecture/model.yaml --
+version: 2
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: service
+    directory: service
+    description: The service.
+    uses: [api]
+    external: []
+  - id: api
+    directory: api
+    description: The public API.
+    uses: [store]
+    external: []
+  - id: store
+    directory: internal/store
+    description: The storage.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules:
+  - id: service-storage
+    description: The service must use the public API.
+    scope:
+      layers: [service]
+      test_files: false
+    forbid_reachable: [example.com/m/internal/store/...]
+    forbid_methods:
+      - package: example.com/m/api
+        receiver: Client
+        method: Delete
+    fix: Use the public read operation.
+-- upgrade.yaml --
+version: 2
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: service
+    directory: service
+    description: The service.
+    uses: [api]
+    external: []
+  - id: api
+    directory: api
+    description: The public API.
+    uses: [store]
+    external: []
+  - id: store
+    directory: internal/store
+    description: The storage.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules:
+  - id: no-env
+    description: The service reads no environment variable.
+    scope:
+      layers: [service]
+      test_files: false
+    forbid_symbols: [os.Getenv]
+    fix: Pass the value in.
+-- base/model.yaml --
+version: 1
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: service
+    directory: service
+    description: The service.
+    uses: [api]
+    external: []
+  - id: api
+    directory: api
+    description: The public API.
+    uses: [store]
+    external: []
+  - id: store
+    directory: internal/store
+    description: The storage.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules:
+  - id: no-env
+    description: The service reads no environment variable.
+    scope:
+      layers: [service]
+      test_files: false
+    forbid_symbols: [os.Getenv]
+    fix: Pass the value in.
+-- old-version.yaml --
+version: 1
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: service
+    directory: service
+    description: The service.
+    uses: [api]
+    external: []
+  - id: api
+    directory: api
+    description: The public API.
+    uses: [store]
+    external: []
+  - id: store
+    directory: internal/store
+    description: The storage.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules:
+  - id: service-storage
+    description: The service must use the public API.
+    scope:
+      layers: [service]
+      test_files: false
+    forbid_reachable: [example.com/m/internal/store/...]
+    forbid_symbols: [panic]
+    fix: Use the public read operation.
+-- invalid.yaml --
+version: 2
+module: example.com/m
+system:
+  id: m
+  name: M
+  description: A system.
+people: []
+external_systems: []
+relationships: []
+containers:
+  - id: app
+    name: App
+    technology: Go
+    description: The application.
+layers:
+  - id: service
+    directory: service
+    description: The service.
+    uses: [api]
+    external: []
+  - id: api
+    directory: api
+    description: The public API.
+    uses: [store]
+    external: []
+  - id: store
+    directory: internal/store
+    description: The storage.
+    uses: []
+    external: []
+components: []
+test_modules: []
+rules:
+  - id: service-storage
+    description: The service must use the public API.
+    scope:
+      layers: [service]
+      test_files: false
+    forbid_reachable: [../store]
+    forbid_methods:
+      - package: example.com/m/api
+        receiver: "*Client"
+        method: delete
+    fix: Use the public read operation.
+-- base/designs.txt --
+architecture/designs/0001-start.md
+-- base/0002-upgrade.md --
+---
+design: 2
+issue: 1
+title: Upgrade the model
+---
+-- architecture/designs/0001-start.md --
+---
+design: 1
+issue: 1
+title: Start
+---
+-- service/s.go --
+package service
+
+import "example.com/m/api"
+
+// Remove deletes the value and returns the operation.
+func Remove(c *api.Client) func() {
+	c.Delete()
+	return c.Delete
+}
+-- api/a.go --
+package api
+
+// Client reads and deletes values.
+type Client struct{}
+
+// Get reads a value.
+func (*Client) Get() {}
+
+// Delete deletes a value.
+func (*Client) Delete() {}
+-- api/a_linux.go --
+package api
+
+import _ "example.com/m/internal/store"
+-- internal/store/s.go --
+package store
+-- testdata/broken.txt --
+package service
+
+var _ = missing
+-- testdata/repaired.txt --
+package service
+
+// Name returns the name of the service.
+func Name() string { return "service" }
+-- want.txt --
+service/s.go:3: service-storage: path example.com/m/service -> example.com/m/api at service/s.go:3:8 -> example.com/m/internal/store at api/a_linux.go:3:10 breaks the rule: The service must use the public API.
+	fix: Use the public read operation.
+service/s.go:7: service-storage: use of example.com/m/api.Client.Delete at service/s.go:7:4 breaks the rule: The service must use the public API.
+	fix: Use the public read operation.
+service/s.go:8: service-storage: use of example.com/m/api.Client.Delete at service/s.go:8:11 breaks the rule: The service must use the public API.
+	fix: Use the public read operation.
+starchart: 3 findings
+-- want-windows.txt --
+service/s.go:7: service-storage: use of example.com/m/api.Client.Delete at service/s.go:7:4 breaks the rule: The service must use the public API.
+	fix: Use the public read operation.
+service/s.go:8: service-storage: use of example.com/m/api.Client.Delete at service/s.go:8:11 breaks the rule: The service must use the public API.
+	fix: Use the public read operation.
+starchart: 2 findings
+-- want-invalid.txt --
+invalid.yaml: model: forbid_reachable pattern "../store" of rule "service-storage" is not an import path in module "example.com/m"
+	fix: Correct the model in a design step, and record the reason in a design record.
+invalid.yaml: model: rule "service-storage" has invalid forbid_methods method "delete"
+	fix: Correct the model in a design step, and record the reason in a design record.
+invalid.yaml: model: rule "service-storage" has invalid forbid_methods receiver "*Client"
+	fix: Correct the model in a design step, and record the reason in a design record.
+starchart: 3 findings

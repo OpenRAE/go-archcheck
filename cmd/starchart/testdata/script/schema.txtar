@@ -1,6 +1,6 @@
 # A model that breaks the schema fails at the JSON pointer of the value.
 exitcode 1 starchart
-stderr '^architecture/model.yaml: model: the value at "/version" breaks the schema'
+stderr '^architecture/model.yaml: model: the value at "/version" breaks the schema: value must be the integer 1 or 2$'
 stderr '^starchart: 1 finding$'
 
 -- go.mod --
@@ -8,7 +8,7 @@ module example.com/m
 
 go 1.27
 -- architecture/model.yaml --
-version: 2
+version: 3
 module: example.com/m
 system:
   id: m

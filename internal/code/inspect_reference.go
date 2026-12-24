@@ -28,24 +28,39 @@ func (b inspectionBuild) references(ctx context.Context, declarations []selected
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		scanner := referenceScanner{build: b, pkg: entry.pkg, identity: InspectionIdentity{Path: entry.report.Path, Variant: entry.report.Variant, ForTest: entry.report.ForTest}, targets: targets, results: r.Results}
-		for _, name := range entry.pkg.GoFiles {
-			syntax, _, typed, err := inspectionSyntax(entry.pkg, name)
-			if err != nil {
-				return err
-			}
-			if !typed {
-				r.Gaps = append(r.Gaps, "syntax")
-				continue
-			}
-			scanner.calls = make(map[*ast.Ident]string)
-			scanner.scan(ctx, syntax, InspectionFrom{Kind: "package"})
-			if scanner.err != nil {
-				return scanner.err
-			}
+		typed, err := b.scanReferences(ctx, entry, targets, r.Results)
+		if err != nil {
+			return err
+		}
+		if !typed {
+			r.Gaps = append(r.Gaps, "syntax")
 		}
 	}
 	return nil
+}
+
+// scanReferences appends the uses of the targets in one package variant to
+// their results. It returns false when a file has no typed original syntax,
+// and scans the other files.
+func (b inspectionBuild) scanReferences(ctx context.Context, entry inspectedPackage, targets map[types.Object]int, results []InspectionSymbolResult) (bool, error) {
+	complete := true
+	scanner := referenceScanner{build: b, pkg: entry.pkg, identity: InspectionIdentity{Path: entry.report.Path, Variant: entry.report.Variant, ForTest: entry.report.ForTest}, targets: targets, results: results}
+	for _, name := range entry.pkg.GoFiles {
+		syntax, _, typed, err := inspectionSyntax(entry.pkg, name)
+		if err != nil {
+			return false, err
+		}
+		if !typed {
+			complete = false
+			continue
+		}
+		scanner.calls = make(map[*ast.Ident]string)
+		scanner.scan(ctx, syntax, InspectionFrom{Kind: "package"})
+		if scanner.err != nil {
+			return false, scanner.err
+		}
+	}
+	return complete, nil
 }
 
 func (s *referenceScanner) scan(ctx context.Context, node ast.Node, from InspectionFrom) {
