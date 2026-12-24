@@ -77,6 +77,7 @@ It checks the rules below when the model meets the schema.
 - External entries in a layer have distinct paths outside the Go standard library.
 - All package patterns for a component must belong to one layer. Component package patterns cannot overlap.
 - A component in an isolated layer cannot depend on another component in the same layer.
+- If a component depends on a component in a different layer, its layer must list that layer in `uses`.
 - A forbidden symbol must name a builtin function or use `importpath.Name` with an exported `Name`.
 - A `forbid_reachable` pattern must name paths in the module. Only a final `/...` can contain `...`.
 - A forbidden method must have a valid import path without `...`, a Go type name and an exported method name.
