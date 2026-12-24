@@ -1,5 +1,5 @@
-// Package schema holds the JSON schema of the architecture model, version 1,
-// and validates a decoded model against it. The schema states the structure
+// Package schema holds the JSON schemas of the architecture model, versions 1
+// and 2, and validates a decoded model against them. Each schema states the structure
 // of the model, and the checker adds the semantic rules that the schema
 // cannot express.
 package schema
@@ -20,11 +20,16 @@ import (
 	"golang.org/x/text/message"
 )
 
-// modelSchema is the JSON schema of the model. Editors can use the same file
+// modelSchema is the JSON schema of the version 1 model. Editors can use the same file
 // through its identifier.
 //
 //go:embed model.schema.json
 var modelSchema []byte
+
+// modelV2Schema is the JSON schema of the version 2 model.
+//
+//go:embed model-v2.schema.json
+var modelV2Schema []byte
 
 //go:embed system.schema.json
 var systemSchema []byte
@@ -36,6 +41,11 @@ var importReportSchema []byte
 //
 //nolint:gochecknoglobals // Compile each embedded schema once for the process.
 var moduleCompiled = sync.OnceValues(func() (*jsonschema.Schema, error) { return compile(modelSchema) })
+
+//nolint:gochecknoglobals // Compile each embedded schema once for the process.
+var moduleV2Compiled = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	return compileAt(modelV2Schema, "https://github.com/autarchy-ai/starchart/schema/model-v2.schema.json")
+})
 
 //nolint:gochecknoglobals // Compile each embedded schema once for the process.
 var systemCompiled = sync.OnceValues(func() (*jsonschema.Schema, error) {
@@ -90,11 +100,28 @@ type Violation struct {
 	Message string
 }
 
-// Validate validates a model document against the schema. The document is
-// the result of decoding a YAML or JSON model into maps with string keys,
-// slices and scalars. Validate returns the violations in JSON pointer order, or
+// versionLocation is the JSON pointer of the version of a model.
+const versionLocation = "/version"
+
+// Validate validates a model document against the schema of its version. The
+// schema of version 1 applies when the version is not 2. The document is the
+// result of decoding a YAML or JSON model into maps with string keys, slices
+// and scalars. Validate returns the violations in JSON pointer order, or
 // an error when the document has a value that JSON cannot hold.
-func Validate(document any) ([]Violation, error) { return validateCached(document, moduleCompiled) }
+func Validate(document any) ([]Violation, error) {
+	compiled := moduleCompiled
+	if fields, ok := document.(map[string]any); ok && fmt.Sprint(fields["version"]) == "2" {
+		compiled = moduleV2Compiled
+	}
+	violations, err := validateCached(document, compiled)
+	for i := range violations {
+		if violations[i].Location == versionLocation {
+			// One schema names only its own version.
+			violations[i].Message = "value must be the integer 1 or 2"
+		}
+	}
+	return violations, err
+}
 
 func validate(document any, sch *jsonschema.Schema) ([]Violation, error) {
 	data, err := json.Marshal(document)

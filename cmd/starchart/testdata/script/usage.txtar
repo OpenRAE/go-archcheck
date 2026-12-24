@@ -4,6 +4,7 @@ stderr 'starchart inspect \[-tests\] \[-json\] \[-symbol selector \| -type selec
 stderr 'starchart system'
 stderr 'starchart reserve'
 stderr 'usage: starchart view'
+stderr 'Check Go packages. Version 2 path and method rules use only the active build.'
 
 # A usage error prints the usage and fails.
 exitcode 2 starchart extra

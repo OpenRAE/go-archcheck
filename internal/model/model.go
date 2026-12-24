@@ -3,8 +3,8 @@
 //
 // A model describes one Go module: its C4 context and containers, the layers
 // that own its directories, the components that own its packages, and the
-// rules that forbid imports and symbols in parts of the code. The format is
-// version 1, which docs/model.md describes.
+// rules that forbid imports, symbols, import paths and methods in parts of the
+// code. The format has versions 1 and 2, which docs/model.md describes.
 package model
 
 import (
@@ -44,7 +44,7 @@ type Model struct {
 	// TestSupport are the packages that only test files and other test
 	// support packages can import.
 	TestSupport []string `yaml:"test_support"`
-	// Rules forbid imports and symbols in parts of the code.
+	// Rules forbid imports, symbols, import paths and methods in parts of the code.
 	Rules []Rule `yaml:"rules"`
 }
 
@@ -107,7 +107,8 @@ type Component struct {
 	Modules []string `yaml:"modules"`
 }
 
-// A Rule forbids imports and symbols in a scope of the code.
+// A Rule forbids imports, symbols, import paths and methods in a scope of the
+// code. Only version 2 has the import path and method prohibitions.
 type Rule struct {
 	ID          string `yaml:"id"`
 	Description string `yaml:"description"`
@@ -117,11 +118,30 @@ type Rule struct {
 	ForbidImports []string `yaml:"forbid_imports"`
 	// ForbidSymbols are "importpath.Name" symbols or builtin function names.
 	ForbidSymbols []string `yaml:"forbid_symbols"`
+	// ForbidReachable are package patterns in the module that no package in
+	// scope can reach through imports of the active build.
+	ForbidReachable []string `yaml:"forbid_reachable"`
+	// ForbidMethods are the methods that no file in scope can use in the
+	// active build.
+	ForbidMethods []Method `yaml:"forbid_methods"`
 	// Fix states how to correct a finding of the rule.
 	Fix string `yaml:"fix"`
 	// ExceptComponents are the components that the rule does not apply to.
 	ExceptComponents []string `yaml:"except_components"`
 }
+
+// A Method identifies one exported method by the named type that declares it.
+type Method struct {
+	// Package is the exact import path of the package that declares the type.
+	Package string `yaml:"package"`
+	// Receiver is the name of the type, without a pointer or type arguments.
+	Receiver string `yaml:"receiver"`
+	// Name is the name of the method.
+	Name string `yaml:"method"`
+}
+
+// String returns the method as "importpath.Receiver.Name".
+func (m Method) String() string { return m.Package + "." + m.Receiver + "." + m.Name }
 
 // A Scope selects the code that a rule applies to.
 type Scope struct {

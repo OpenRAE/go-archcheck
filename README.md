@@ -5,6 +5,8 @@ For example, you can let a service use a database adapter and keep the database 
 
 Define the layers, package owners and permitted dependencies in [one YAML model](architecture/model.yaml).
 When an import breaks a rule, Starchart reports the source location, the rule and a suggested fix.
+A version 2 model can also forbid [indirect import paths and method uses](docs/check-module.md#forbid-paths-and-methods).
+
 Use `starchart view` to explore linked context, container, layer and component views offline.
 
 Add `-observed` to show the imports and findings of the current Go build in the same report.

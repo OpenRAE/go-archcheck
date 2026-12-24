@@ -8,7 +8,8 @@
 //	starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path]]
 //	starchart system -model FILE [-format text|json] [-report UNIT=FILE]... [-expect UNIT=REV]... [-bind JSON]...
 //
-// The command checks the model, design records, and Go packages. The
+// The command checks the model, design records, and Go packages. The path and
+// method rules of model version 2 use only the active Go build. The
 // -code=false flag skips the package check. The -base-model and -base-designs
 // flags must appear together. They require a new record file name for a
 // structural change. The base design list has one file name per line, as
@@ -160,7 +161,7 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 	flags.StringVar(&opts.baseModel, "base-model", "", "the path of the model at the base revision")
 	flags.StringVar(&opts.baseDesigns, "base-designs", "", "a file that lists the design record names at the base revision")
 	flags.StringVar(&opts.reservations, "reservations", "", "a file that lists the reservation tags of design numbers")
-	flags.BoolVar(&opts.code, "code", true, "check the Go packages of the module")
+	flags.BoolVar(&opts.code, "code", true, "Check Go packages. Version 2 path and method rules use only the active build.")
 	if err := flags.Parse(args); err != nil {
 		return options{}, false
 	}
@@ -205,10 +206,15 @@ func check(ctx context.Context, opts options, fsys fs.FS, dir string) ([]finding
 	if err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	return code.Check(m, opts.model, g), nil
+	findings = code.Check(m, opts.model, g)
+	active, err := code.CheckActive(ctx, dir, m)
+	if err != nil {
+		return nil, err
+	}
+	return finding.Sort(append(findings, active...)), nil
 }
 
 // checkChange compares the model with the base model. The base files can sit
