@@ -1,6 +1,6 @@
 # 0014: Extend model rules to paths and API use
 
-Date: 2026-12-19. Proposal for [issue #119](https://github.com/OpenRAE/go-archcheck/issues/119).
+Date: 2026-12-19. Decision for [issue #119](https://github.com/OpenRAE/go-archcheck/issues/119). See the [detailed design](../../architecture/architecture-policy.md).
 
 ## User journeys
 

@@ -1,6 +1,6 @@
 # 0005: Annotated tags in GitHub reserve design numbers
 
-Date: 2026-11-22.
+Date: 2026-11-22. See the [reservation design](../../architecture/designs/0004-github-reservations.md).
 
 Record [0020](0020-issue-numbers-as-design-numbers.md) replaces this record.
 

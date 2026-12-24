@@ -1,6 +1,6 @@
 # 0016: Check relationships across modules and languages
 
-Date: 2026-12-19. Proposal for [issue #121](https://github.com/OpenRAE/go-archcheck/issues/121).
+Date: 2026-12-19. Decision for [issue #121](https://github.com/OpenRAE/go-archcheck/issues/121). See the [detailed design](../../architecture/system-boundaries.md).
 
 ## User journeys
 
