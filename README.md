@@ -63,6 +63,9 @@ See [Measure component dependencies](docs/check-module.md#measure-component-depe
 To show the changes since a base report, use `starchart inspect -components -base base.json`.
 See [Compare component dependencies](docs/check-module.md#compare-component-dependencies).
 
+To find the packages and tests that a change can affect, write a snapshot of each revision and use `starchart inspect -impact`.
+See [Trace a package change](docs/check-module.md#trace-a-package-change).
+
 The path report and the component report use JSON version `"2"`.
 All other inspection JSON uses version `"1"`.
 All reports include explicit gaps for unknown data.

@@ -13,6 +13,10 @@ const (
 	productionVariant = "production"
 	// externalVariant marks an external test package.
 	externalVariant = "external"
+	// internalVariant marks a package that its own test files extend.
+	internalVariant = "internal"
+	// recompiledVariant marks a copy of a package for the test of another package.
+	recompiledVariant = "recompiled"
 )
 
 // Associations are captured before inventory sorting can reorder occurrences.
@@ -46,9 +50,9 @@ func inspectionIdentity(p *packages.Package, companions map[string]bool) (Inspec
 	if p.ForTest == "" {
 		return identity, nil
 	}
-	identity.Variant = "recompiled"
+	identity.Variant = recompiledVariant
 	if p.PkgPath == p.ForTest {
-		identity.Variant = "internal"
+		identity.Variant = internalVariant
 	}
 	if p.PkgPath == p.ForTest+"_test" && externalTestFiles(p) && companions[p.ForTest+"\x00"+p.Dir] {
 		identity.Variant = externalVariant
@@ -63,6 +67,11 @@ func (e InspectionEndpoint) Selector() InspectionSelector {
 		selector.ForTest = *e.ForTest
 	}
 	return selector
+}
+
+// selector gives the exact identity of the package.
+func (p InspectionPackage) selector() InspectionSelector {
+	return InspectionEndpoint{Path: p.Path, Variant: p.Variant, ForTest: p.ForTest}.Selector()
 }
 
 func (g *inspectionPathGraph) add(p *packages.Package, identity InspectionSelector, kind string) error {

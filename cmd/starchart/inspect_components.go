@@ -34,11 +34,11 @@ func runInspectComponents(ctx context.Context, opts inspectOptions, fsys fs.FS, 
 
 func componentRenderer(ctx context.Context, dir string, m *model.Model, opts inspectOptions) (func(io.Writer) error, error) {
 	if opts.base != "" {
-		base, err := readComponentBase(ctx, dir, opts.base)
+		base, err := readInspectInputs(ctx, dir, inspectInput{baseReport, opts.base})
 		if err != nil {
 			return nil, err
 		}
-		r, err := code.CompareComponents(ctx, dir, m, base)
+		r, err := code.CompareComponents(ctx, dir, m, base[0])
 		return func(w io.Writer) error { return renderComparison(w, r, opts.json) }, err
 	}
 	if opts.edgeFrom != "" {

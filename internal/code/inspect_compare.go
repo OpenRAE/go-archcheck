@@ -160,7 +160,17 @@ func compareComponentReports(ctx context.Context, base, current ComponentInspect
 
 // incompatibleItem names the first different setting of two complete reports.
 func incompatibleItem(base, current ComponentInspection) string {
-	a, b := base.Scope, current.Scope
+	if item := incompatibleBuild(base.Scope, current.Scope); item != "" {
+		return item
+	}
+	if !slices.Equal(base.TestSupport, current.TestSupport) {
+		return "testSupport"
+	}
+	return ""
+}
+
+// incompatibleBuild names the first different setting of two complete builds.
+func incompatibleBuild(a, b InspectionScope) string {
 	switch {
 	case a.Module != b.Module:
 		return moduleSetting
@@ -176,8 +186,6 @@ func incompatibleItem(base, current ComponentInspection) string {
 		return "cgo"
 	case a.Tests != b.Tests:
 		return "tests"
-	case !slices.Equal(base.TestSupport, current.TestSupport):
-		return "testSupport"
 	}
 	return ""
 }

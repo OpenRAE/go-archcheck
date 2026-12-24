@@ -1,0 +1,209 @@
+# Snapshots and the changed file list give an impact report without Git, a token or a build.
+env GOWORK=off
+env GOPROXY=off
+env GOTOOLCHAIN=local
+env GH_TOKEN=
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+env BASE=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+env HEAD=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
+# A snapshot is JSON, also without -json.
+exitcode 0 starchart inspect -snapshot $BASE -model architecture/model.yaml
+! stderr .
+cp stdout reports/base.json
+exitcode 0 starchart inspect -json -model architecture/model.yaml -snapshot $BASE
+cmp stdout reports/base.json
+
+# A proposal shows the importers and tests before a change.
+exitcode 0 starchart inspect -impact -base reports/base.json -package example.com/m/internal/store
+! stderr .
+cmpenv stdout proposal.txt
+
+# A head that does not compile gives no snapshot and no comparison.
+cp internal/store/store.go store.go.txt
+cp broken.txt internal/store/store.go
+exitcode 1 starchart inspect -snapshot $HEAD -model architecture/model.yaml
+! stdout .
+cmp stderr failed-build.txt
+exitcode 1 starchart inspect -impact -base reports/base.json -head reports/failed.json -revisions $BASE:$HEAD -changes changes.txt
+! stdout .
+cmp stderr failed-head.txt
+exitcode 0 starchart inspect -impact -base reports/base.json -package example.com/m/internal/store
+cmpenv stdout proposal.txt
+cp store.go.txt internal/store/store.go
+
+# The head moves a package. Each side shows its own packages and paths.
+mkdir internal/data
+cp data.txt internal/data/data.go
+cp api.txt internal/api/api.go
+rm internal/store
+cp moved.yaml architecture/model.yaml
+exitcode 0 starchart inspect -snapshot $HEAD -model architecture/model.yaml
+cp stdout reports/head.json
+nullist changes.txt changes.nul
+exitcode 0 starchart inspect -impact -base reports/base.json -head reports/head.json -revisions $BASE:$HEAD -changes changes.nul
+! stderr .
+cmpenv stdout comparison.txt
+exitcode 0 starchart inspect -changes changes.nul -json -revisions $BASE:$HEAD -head reports/head.json -base reports/base.json -impact
+! stderr .
+cmpenv stdout comparison.json
+
+# Each unusable input has its own message.
+exitcode 1 starchart inspect -impact -base reports/head.json -head reports/base.json -revisions $BASE:$HEAD -changes changes.nul
+! stdout .
+cmp stderr revision.txt
+exitcode 1 starchart inspect -impact -base reports/base.json -head reports/head.json -revisions $BASE:$HEAD -changes changes.txt
+! stdout .
+cmp stderr list.txt
+exitcode 1 starchart inspect -impact -base reports/base.json -package example.com/m/private-marker
+! stdout .
+cmp stderr package.txt
+exitcode 0 starchart inspect -components -json
+cp stdout reports/components.json
+exitcode 1 starchart inspect -impact -base reports/components.json -package example.com/m/internal/store
+! stdout .
+cmp stderr version.txt
+env GOARCH=arm64
+exitcode 0 starchart inspect -snapshot $HEAD -model architecture/model.yaml
+cp stdout reports/arm.json
+exitcode 1 starchart inspect -impact -base reports/base.json -head reports/arm.json -revisions $BASE:$HEAD -changes changes.nul
+! stdout .
+cmp stderr target.txt
+exitcode 1 starchart inspect -snapshot $HEAD -model foreign.yaml
+! stdout .
+cmp stderr foreign.txt
+
+-- reports/failed.json --
+-- go.mod --
+module example.com/m
+
+go 1.27.0
+-- architecture/model.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/api, example.com/m/internal/shared]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store]}
+test_modules: []
+rules: []
+-- moved.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/api]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/data, example.com/m/internal/shared]}
+test_modules: []
+rules: []
+-- foreign.yaml --
+version: 1
+module: example.com/other
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/other/internal/api]}
+test_modules: []
+rules: []
+-- internal/shared/shared.go --
+package shared
+-- internal/store/store.go --
+package store
+-- internal/api/api.go --
+package api
+
+import _ "example.com/m/internal/store"
+-- internal/api/api_test.go --
+package api_test
+
+import _ "example.com/m/internal/api"
+-- broken.txt --
+package store
+
+var _ = missing
+-- data.txt --
+package data
+-- api.txt --
+package api
+
+import _ "example.com/m/internal/data"
+-- changes.txt --
+README.md
+internal/api/api.go
+internal/data/data.go
+internal/store/store.go
+-- failed-build.txt --
+starchart inspect: check the Go build and its dependencies
+-- failed-head.txt --
+starchart inspect: head report is malformed; write it again with starchart inspect -snapshot REVISION
+-- revision.txt --
+starchart inspect: base report has a different revision
+-- list.txt --
+starchart inspect: changed file list is malformed; write it with git diff --name-only -z --no-renames
+-- package.txt --
+starchart inspect: package not in base report
+-- version.txt --
+starchart inspect: base report is incompatible: not snapshot report version 1
+-- target.txt --
+starchart inspect: head report is incompatible: different goarch
+-- foreign.txt --
+starchart inspect: model module does not match go.mod
+-- proposal.txt --
+query "impact" version="1"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=true
+gaps ["dynamic-use","external-consumer","head","other-build"]
+proposal "example.com/m/internal/store"
+base "$BASE" model=true
+affected "example.com/m/internal/store" owner="store" evidence="known" reasons=["proposed"]
+consumer "example.com/m/internal/api" "production" null owner="api" evidence="possible" reason="direct-import"
+  step "example.com/m/internal/store" "production" null "main" at "internal/api/api.go":3:10
+test "example.com/m/internal/api_test" "external" "example.com/m/internal/api" owner="api" evidence="possible" reason="indirect-import"
+  step "example.com/m/internal/api" "production" null "main" at "internal/api/api_test.go":3:10
+  step "example.com/m/internal/store" "production" null "main" at "internal/api/api.go":3:10
+-- comparison.txt --
+query "impact" version="1"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=true
+gaps ["dynamic-use","external-consumer","other-build"]
+proposal null
+base "$BASE" model=true
+affected "example.com/m/internal/api" owner="api" evidence="known" reasons=["changed-file"]
+  file "internal/api/api.go"
+affected "example.com/m/internal/shared" owner="api" evidence="known" reasons=["reassigned"]
+affected "example.com/m/internal/store" owner="store" evidence="known" reasons=["changed-file","removed"]
+  file "internal/store/store.go"
+test "example.com/m/internal/api_test" "external" "example.com/m/internal/api" owner="api" evidence="possible" reason="direct-import"
+  step "example.com/m/internal/api" "production" null "main" at "internal/api/api_test.go":3:10
+head "$HEAD" model=true
+affected "example.com/m/internal/api" owner="api" evidence="known" reasons=["changed-file"]
+  file "internal/api/api.go"
+affected "example.com/m/internal/data" owner="store" evidence="known" reasons=["added","changed-file"]
+  file "internal/data/data.go"
+affected "example.com/m/internal/shared" owner="store" evidence="known" reasons=["reassigned"]
+test "example.com/m/internal/api_test" "external" "example.com/m/internal/api" owner="api" evidence="possible" reason="direct-import"
+  step "example.com/m/internal/api" "production" null "main" at "internal/api/api_test.go":3:10
+unknown null "file" "README.md" "outside-inventory"
+-- comparison.json --
+{"query":"impact","version":"1","proposal":null,"scope":{"module":"example.com/m","goVersion":"$GOVERSION","goos":"linux","goarch":"amd64","tags":[],"cgo":false,"tests":true},"gaps":["dynamic-use","external-consumer","other-build"],"base":{"revision":"$BASE","model":true,"affected":[{"package":"example.com/m/internal/api","owner":"api","evidence":"known","reasons":["changed-file"],"files":["internal/api/api.go"]},{"package":"example.com/m/internal/shared","owner":"api","evidence":"known","reasons":["reassigned"],"files":[]},{"package":"example.com/m/internal/store","owner":"store","evidence":"known","reasons":["changed-file","removed"],"files":["internal/store/store.go"]}],"consumers":[],"tests":[{"path":"example.com/m/internal/api_test","variant":"external","forTest":"example.com/m/internal/api","owner":"api","evidence":"possible","reason":"direct-import","steps":[{"to":{"path":"example.com/m/internal/api","variant":"production","forTest":null,"kind":"main"},"file":"internal/api/api_test.go","line":3,"column":10}]}]},"head":{"revision":"$HEAD","model":true,"affected":[{"package":"example.com/m/internal/api","owner":"api","evidence":"known","reasons":["changed-file"],"files":["internal/api/api.go"]},{"package":"example.com/m/internal/data","owner":"store","evidence":"known","reasons":["added","changed-file"],"files":["internal/data/data.go"]},{"package":"example.com/m/internal/shared","owner":"store","evidence":"known","reasons":["reassigned"],"files":[]}],"consumers":[],"tests":[{"path":"example.com/m/internal/api_test","variant":"external","forTest":"example.com/m/internal/api","owner":"api","evidence":"possible","reason":"direct-import","steps":[{"to":{"path":"example.com/m/internal/api","variant":"production","forTest":null,"kind":"main"},"file":"internal/api/api_test.go","line":3,"column":10}]}]},"unknown":[{"side":null,"kind":"file","name":"README.md","reason":"outside-inventory"}]}

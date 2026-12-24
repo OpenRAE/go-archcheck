@@ -46,9 +46,15 @@ func parseComponentBase(data []byte) (ComponentInspection, error) {
 
 // incompleteItem names the first missing evidence of a report.
 func incompleteItem(r ComponentInspection) string {
-	switch s := r.Scope; {
-	case r.Component != nil:
+	if r.Component != nil {
 		return "component filter"
+	}
+	return incompleteBuild(r.Scope, r.Gaps)
+}
+
+// incompleteBuild names the first unknown setting of a build, or its evidence gap.
+func incompleteBuild(s InspectionScope, gaps []string) string {
+	switch {
 	case s.GoVersion == nil:
 		return "unknown goVersion"
 	case s.GOOS == nil:
@@ -59,7 +65,7 @@ func incompleteItem(r ComponentInspection) string {
 		return "unknown tags"
 	case s.Cgo == nil:
 		return "unknown cgo"
-	case len(r.Gaps) > 0:
+	case len(gaps) > 0:
 		return "evidence gap"
 	}
 	return ""
@@ -97,8 +103,15 @@ func rebuildComponents(r ComponentInspection) (ComponentInspection, bool) {
 }
 
 func validBaseScope(s InspectionScope) bool {
-	target := func(p port) bool { return p.goos == *s.GOOS && p.goarch == *s.GOARCH }
-	return validImportPath(s.Module) && version.IsValid(*s.GoVersion) && slices.ContainsFunc(ports(), target) && !s.Tests
+	return validImportPath(s.Module) && validBuild(s) && !s.Tests
+}
+
+// validBuild checks the toolchain and the target of a report. Null values are valid.
+func validBuild(s InspectionScope) bool {
+	target := func(p port) bool {
+		return (s.GOOS == nil || p.goos == *s.GOOS) && (s.GOARCH == nil || p.goarch == *s.GOARCH)
+	}
+	return (s.GoVersion == nil || version.IsValid(*s.GoVersion)) && slices.ContainsFunc(ports(), target)
 }
 
 func validImportPath(path string) bool { return model.NativeName("go", path) }
