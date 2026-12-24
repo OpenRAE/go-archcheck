@@ -38,6 +38,7 @@ Run inspection from a Go module root before you create an architecture model.
 ```sh
 starchart inspect
 starchart inspect -tests -json
+starchart inspect -suggest
 starchart inspect -path example.com/m example.com/m/helper
 ```
 
@@ -46,6 +47,8 @@ The optional test variants stay separate.
 
 Use `-path FROM TO` to show one shortest directed import path with a source site for each step.
 The search stops at packages outside the module inventory.
+
+Use [ownership candidates](docs/check-module.md#select-package-owners) to start a model or find packages without owners.
 
 After you create a model, count the direct neighbors of each component.
 

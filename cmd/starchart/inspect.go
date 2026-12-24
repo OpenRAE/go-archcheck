@@ -12,13 +12,14 @@ import (
 	"strings"
 
 	"github.com/autarchy-ai/starchart/internal/code"
+	"github.com/autarchy-ai/starchart/internal/model"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO]]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path]]"
 const inspectHelp = inspectUsage + "\n" +
 	"Inspect one Go build in the current module.\n" +
 	"With no query, show packages and direct imports.\n" +
-	"  -tests               Include separate test variants for inventory, -symbol or -path.\n" +
+	"  -tests               Include separate test variants for inventory, -symbol, -path or -suggest.\n" +
 	"  -json                Write JSON. Each report has its own version.\n" +
 	"  -symbol selector     Show a declaration and its uses in this module.\n" +
 	"  -type selector       Check the value and pointer against -interface.\n" +
@@ -28,6 +29,8 @@ const inspectHelp = inspectUsage + "\n" +
 	"  -component ID        With -components, show one component and its incoming and outgoing edges.\n" +
 	"  -base FILE           With -components, show the changes since the component report in FILE.\n" +
 	"  -edge FROM:TO        With -components, show one dependency and its shortest return path.\n" +
+	"  -suggest             Show candidate layers and component owners.\n" +
+	"  -model path          With -suggest, compare the packages with a local model.\n" +
 	"Use -components without -tests or another query. It reads architecture/model.yaml.\n" +
 	"Use only one of -component, -base and -edge.\n" +
 	"Write FILE with starchart inspect -components -json in the base checkout.\n" +
@@ -44,12 +47,15 @@ const inspectHelp = inspectUsage + "\n" +
 	"FROM must be in the module.\n" +
 	"TO can also be a direct import of any package in the module, except C.\n" +
 	"The search stops at packages outside the inventory.\n" +
+	"Use -suggest without selectors. Give the model path relative to the module root.\n" +
 	"A gap identifies a limit of the evidence.\n"
 
 var errInspectArguments = errors.New("invalid arguments")
 
 type inspectOptions struct {
 	tests, json, path  bool
+	suggest            bool
+	model              string
 	components         bool
 	component, base    string
 	edgeFrom, edgeTo   string
@@ -101,6 +107,14 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 		return err
 	})
 	flags.BoolVar(&opts.path, "path", false, "")
+	flags.BoolVar(&opts.suggest, "suggest", false, "")
+	flags.Func("model", "", func(value string) error {
+		if strings.HasPrefix(value, "-") || !model.SafePath(value) {
+			return errInspectArguments
+		}
+		opts.model = value
+		return nil
+	})
 	flags.BoolVar(&opts.components, "components", false, "")
 	nonempty := func(dst *string) func(string) error {
 		return func(value string) error {
@@ -126,13 +140,16 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 
 func validateInspectQueries(opts inspectOptions) error {
 	hasSymbol, hasType, hasInterface := opts.symbol != (code.Selector{}), opts.typ != (code.Selector{}), opts.iface != (code.Selector{})
-	if hasType != hasInterface || (hasType && (hasSymbol || opts.tests)) {
+	queries := 0
+	for _, active := range []bool{hasSymbol, hasType || hasInterface, opts.path, opts.components, opts.suggest} {
+		if active {
+			queries++
+		}
+	}
+	if queries > 1 || hasType != hasInterface || opts.tests && (hasType || opts.components) {
 		return errInspectArguments
 	}
-	if opts.path && (hasSymbol || hasType || hasInterface) {
-		return errInspectArguments
-	}
-	if opts.components && (hasSymbol || hasType || opts.path || opts.tests) {
+	if opts.model != "" && !opts.suggest {
 		return errInspectArguments
 	}
 	return validateComponentQueries(opts)
@@ -218,6 +235,7 @@ func inspectionDiagnostic(err error) string {
 		code.ErrInspectionRoot, code.ErrInspectionIncomplete, code.ErrInspectionNoMatch, code.ErrInspectionAmbiguous,
 		code.ErrInspectionInterface, code.ErrInspectionSource, code.ErrInspectionTarget,
 		code.ErrComponentsEmpty, code.ErrComponentUnknown, code.ErrComponentModule, code.ErrComponentNoOwner, code.ErrComponentEdge,
+		errInspectModel,
 	} {
 		if errors.Is(err, known) {
 			return known.Error()
@@ -260,7 +278,11 @@ func renderInspection(w io.Writer, r code.Inspection, jsonOutput bool) error {
 	if err := renderInspectionHeader(w, r.Scope, r.Gaps); err != nil {
 		return err
 	}
-	for _, p := range r.Packages {
+	return renderInspectionPackages(w, r.Packages)
+}
+
+func renderInspectionPackages(w io.Writer, packages []code.InspectionPackage) error {
+	for _, p := range packages {
 		if err := renderInspectionPackage(w, p); err != nil {
 			return err
 		}

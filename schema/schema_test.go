@@ -160,3 +160,22 @@ func TestCachedSchemaCompilationFailure(t *testing.T) {
 		t.Fatal("invalid resource identifier accepted")
 	}
 }
+
+func TestValidateModelParts(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		validate func(string) ([]Violation, error)
+		valid    string
+		invalid  string
+	}{
+		{"layer directory", ValidateLayerDirectory, "internal/my-core", "internal/v2"},
+		{"component package", ValidateComponentPackage, "example.com/m/v2/...", "example.com/m/a+b"},
+	} {
+		if v, err := tc.validate(tc.valid); err != nil || len(v) > 0 {
+			t.Errorf("%s %q: %v %v", tc.name, tc.valid, v, err)
+		}
+		if v, err := tc.validate(tc.invalid); err != nil || len(v) != 1 {
+			t.Errorf("%s %q: %v %v", tc.name, tc.invalid, v, err)
+		}
+	}
+}

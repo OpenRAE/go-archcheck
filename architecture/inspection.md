@@ -14,17 +14,17 @@ The [component report](#component-report-version-2) uses the inventory for the m
 The command package selects `inspect` before the ordinary flag check.
 It uses the current directory as the module root.
 
-Only the component query reads an architecture model.
+Only `-components` and `-suggest -model path` read an architecture model.
 No query reads a design record, reservation or revision.
 The ordinary command and `reserve` keep their flags and exit status.
 
 The help text is as follows.
 
 ```text
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO]]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path]]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
-  -tests               Include separate test variants for inventory, -symbol or -path.
+  -tests               Include separate test variants for inventory, -symbol, -path or -suggest.
   -json                Write JSON. Each report has its own version.
   -symbol selector     Show a declaration and its uses in this module.
   -type selector       Check the value and pointer against -interface.
@@ -34,6 +34,8 @@ With no query, show packages and direct imports.
   -component ID        With -components, show one component and its incoming and outgoing edges.
   -base FILE           With -components, show the changes since the component report in FILE.
   -edge FROM:TO        With -components, show one dependency and its shortest return path.
+  -suggest             Show candidate layers and component owners.
+  -model path          With -suggest, compare the packages with a local model.
 Use -components without -tests or another query. It reads architecture/model.yaml.
 Use only one of -component, -base and -edge.
 Write FILE with starchart inspect -components -json in the base checkout.
@@ -50,12 +52,13 @@ Use the package path under test for FORTEST.
 FROM must be in the module.
 TO can also be a direct import of any package in the module, except C.
 The search stops at packages outside the inventory.
+Use -suggest without selectors. Give the model path relative to the module root.
 A gap identifies a limit of the evidence.
 ```
 
 General help prints the same first line before the flag list.
 Ordinary error messages stay the same.
-A separate Go `flag.FlagSet` uses `ContinueOnError`, four Boolean flags and six string flags.
+A separate Go `flag.FlagSet` uses `ContinueOnError`, five Boolean flags and seven string flags.
 
 All Boolean flags start at false.
 Go flag syntax permits any flag order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
@@ -64,6 +67,18 @@ The last value of each flag applies.
 Flag processing stops at `--` or the first operand.
 If `-path` is false, the command accepts no operands.
 If `-path` is true, the command accepts exactly two operands after the flags.
+
+A true `-suggest` selects ownership candidates.
+The command accepts `-suggest` with `-tests`, `-json` and an optional `-model path` or `-model=path`.
+It rejects operands and combinations with an active `-path`, `-components`, `-symbol`, `-type` or `-interface`.
+
+An explicit model requires a final true value for `-suggest`.
+Each model argument must be a nonempty relative path with forward slashes.
+Each segment must match `^[A-Za-z0-9_.-]+$` and must differ from `.` and `..`.
+
+The path cannot start with a hyphen.
+
+A syntax error in any occurrence gives status 2 before file access.
 
 The command rejects `-path` with `-symbol`, `-type` or `-interface` before the load.
 
@@ -511,6 +526,176 @@ to <path> <variant> <forTest> <kind> found=<found>
   step <path> <variant> <forTest> <kind> at <file>:<line>:<column>
 ```
 
+## Ownership report version 1
+
+[Decision 0012](../docs/decisions/0012-architecture-discovery.md) gives the purpose of `-suggest`.
+The [Go module layout guide](https://go.dev/doc/modules/layout) gives examples of command and internal directories.
+Only the maintainer can decide which packages belong together.
+
+### Model input
+
+Without `-model`, the command reads no model, even if the default file exists.
+With this flag, the command opens the module root with `os.OpenRoot`.
+The last path must name a regular file below that root.
+
+The path check in `systemReader.validatePath` excludes symbolic links in all segments.
+The command uses `validatedModel` with the root file system for schema and semantic checks.
+Any error or finding stops the query.
+
+`code.InspectSuggest(ctx, dir, tests, m)` accepts a validated model or nil.
+With a model, it compares `m.Module` with `modulePath(dir)` before the Go load.
+It also checks the module in the result of `Inspect` before it groups packages.
+
+The inventory supplies all source evidence.
+The query needs no second source load, directory scan or import graph.
+
+The following additional errors give status 1 and no report.
+
+| Condition | Standard error line |
+| --- | --- |
+| File access, file type, symbolic link, YAML, schema or semantic error | `starchart inspect: check the architecture model` |
+| Different module paths | `starchart inspect: model module does not match go.mod` |
+
+A module declaration error keeps the root diagnostic.
+The command checks arguments before the model and the model before the build.
+The common cancellation, load, inventory and output errors apply.
+
+### Package groups
+
+Use only the packages of the active module.
+A nested module or workspace peer can supply import evidence only.
+Use the full production import path as the key.
+
+For internal and external tests, use `forTest`.
+A test-only directory thus has one key with `-tests` and none without it.
+A recompiled copy supplies evidence only.
+
+Never remove a literal `_test` suffix from a production path.
+
+Collect distinct keys before the first ownership check.
+A key outside the module path stops the report with `incomplete package inventory`.
+Use slash boundaries for all comparisons.
+
+Check the context between packages.
+
+The root package gives an unresolved item with reason `root-package` and a null directory.
+It gives no ownership gap or candidate.
+It has no effect on the groups below it.
+
+With a model, use `model.LayerOf` and the checker owner lookup with `model.MatchPattern`.
+Keep exact and subtree matches, including the base of each subtree.
+
+| Non-root package | Assignment or gap | Candidate directory and reason |
+| --- | --- | --- |
+| Declared owner | Assignment with layer and component IDs | None |
+| Declared layer without an owner | `missing-component` with layer ID | Declared directory with `missing-component` |
+| Outside all declared layers | `missing-layer` with null layer ID | Directory rule below |
+| No model | None | Directory rule below |
+
+Keep each ownership gap even if the package also gives an unresolved item.
+The directory rule uses the import path after the module prefix and the next slash.
+Apply the first applicable row.
+
+| Relative path | Directory | Reason |
+| --- | --- | --- |
+| First segment is `cmd` or `internal` and that segment has a package | First segment for the full group, even for a parent alone | `parent-package` |
+| First segment is `cmd` or `internal` without a package | First two segments | `second-directory` |
+| All other paths | First segment | `first-directory` |
+
+Check each proposed directory against `layers[].directory` in the [schema](../schema/model.schema.json).
+Its pattern is `^[a-z]+(-[a-z]+)*(/[a-z]+(-[a-z]+)*)*$`.
+Use `model.Within` to check for a declared layer below the proposed directory.
+
+For each package without an owner, the first failure gives one unresolved item with the selected directory.
+
+| Failure | Reason |
+| --- | --- |
+| The proposed directory fails the schema check | `invalid-directory` |
+| The proposed directory contains a declared layer | `layer-overlap` |
+| The exact path fails the component package schema or the model import path rules | `invalid-package` |
+
+The exact path must pass the package pattern check and `module.CheckImportPath`.
+A schema engine error stops the report with `incomplete package inventory`.
+
+Group only the remaining packages without owners by directory.
+Give one candidate component per group with exact paths and no wildcard.
+
+Use the layer ID for an existing layer and null for a new layer.
+Do not split, rename or extend a declared layer.
+
+The schema package checks the two values with the compiled model subschemas.
+The model package supplies these checks to the code package.
+This dependency keeps the schema in one place.
+
+The code package needs only a set of keys and groups by directory.
+The checker and the query use the same owner lookup.
+
+| Packages relative to the module | Result without a model |
+| --- | --- |
+| `api`, `api/v2`, `api/v2/x`, `apix` | `api` for the first three packages and `apix` for the last |
+| `internal/a`, `internal/a/b`, `internal/a/b/c`, `internal/d` | `internal/a` and `internal/d` |
+| `cmd`, `cmd/a`, `cmd/b/x` | One group at `cmd` |
+| `internal`, `internal/v2/x` | One group at `internal` |
+| `internal/v2/x` alone | Unresolved directory `internal/v2` |
+
+Deeper parents cannot cause overlap because the rule selects at most two segments.
+Only the proposed layer directory needs the directory pattern.
+A declared layer always takes precedence.
+
+Unobserved declarations stay in the model and can prevent overlap.
+They add no packages to the inventory.
+
+### Report fields
+
+The command gives status 0 for a complete report, including empty groups and unresolved packages.
+JSON uses the following field order.
+
+```text
+Report = {query: "suggest", version: "1", scope: Scope, gaps: [string], model: bool,
+          assignments: [Assignment], ownershipGaps: [Gap], candidates: [Candidate],
+          unresolved: [Item], packages: [Package]}
+Assignment = {path: string, layer: string, component: string}
+Gap = {path: string, layer: string?, reason: string}
+Candidate = {directory: string, layer: string?, packages: [string], reason: string}
+Item = {path: string, directory: string?, reason: string}
+```
+
+All fields are mandatory.
+A question mark permits null.
+Empty lists use `[]`.
+
+The `model` field indicates an explicit model.
+Without a model, `assignments` and `ownershipGaps` are empty.
+The `scope`, `gaps` and final `packages` fields retain the full version 1 inventory.
+
+Only inventory gaps go in `gaps`.
+A candidate gives one `components[].packages` list.
+Only a null layer calls for a new `layers[].directory`.
+
+Text starts with these lines in order.
+Each list gives one line per entry.
+
+```text
+query "suggest" version="1"
+scope <module> go=<goVersion> goos=<goos> goarch=<goarch> tags=<tags> cgo=<cgo> tests=<tests>
+gaps <gaps>
+model <model>
+assignment <path> <layer> <component>
+ownership-gap <path> <layer> <reason>
+candidate <directory> <layer> <packages> <reason>
+unresolved <path> <directory> <reason>
+```
+
+The version 1 package, file and import lines follow the last group of lines.
+Both formats use the inventory encoding, line endings and order for evidence.
+
+Sort candidates by directory and their package lists by full path.
+Sort assignments, ownership gaps and unresolved items separately by full path.
+All string comparisons use ascending UTF-8 byte order.
+
+Each import stays with its source variant, file, site and target module.
+No observation gives a permission or a test exception.
+
 ## Component report version 2
 
 ### Selection and model input
@@ -519,7 +704,7 @@ to <path> <variant> <forTest> <kind> found=<found>
 `starchart inspect -components -component code -json` selects the component with ID `code`.
 
 The query accepts no operands.
-It rejects true `-tests`, true `-path`, `-symbol`, `-type` and `-interface`.
+It rejects true `-tests`, true `-path`, true `-suggest`, `-symbol`, `-type` and `-interface`.
 
 Only true `-components` permits `-component`.
 An empty ID is a usage error.
@@ -766,6 +951,13 @@ flowchart LR
         CLI[Command]
         Code[Package inspection]
         Facts[(Inventory in memory)]
+        Model[Model validation]
+        Owners[Ownership query in internal/code]
+        CLI -->|Explicit local file| Model
+        Model -->|Validated model or error| CLI
+        CLI -->|Optional model and context| Owners
+        Facts -->|Packages and build evidence| Owners
+        Owners -->|Ownership report or error category| CLI
         Edges[(Source import graph in memory)]
         Search[Package path search]
         CLI -->|Context, directory, tests| Code
@@ -786,10 +978,12 @@ flowchart LR
     end
     subgraph Input[Workspace boundary]
         Files[(Module and workspace files)]
+        YAML[(Optional model file)]
     end
     Proxy[Dependency services]
     User -->|Arguments| CLI
     User -->|Build environment| Code
+    YAML -->|Model bytes| CLI
     Files -->|Module declaration and source| Code
     Files -->|Build inputs| Go
     Code -->|Package queries and environment| Go
@@ -808,6 +1002,9 @@ The command gives no isolation from those actions.
 
 | Boundary and threat | Control | Verification |
 | --- | --- | --- |
+| A model path can select a foreign file | Root file system and regular file check | A traversal or link fails. A local file succeeds. |
+| A false declaration can replace an owner | Schema, semantic and module checks before grouping | Invalid and foreign models fail. A valid subtree keeps its owner. |
+| Import evidence can appear to give permission | Separate candidate and inventory fields | The ordinary check rejects an import after adoption without grants. |
 | Caller arguments can disclose data in errors | Fixed diagnostics exclude arguments and raw errors | Invalid options and load errors with marker text leave no marker on either stream |
 | Selectors can change a Go query | Only the search receives the identities | A flag or pattern in a selector gives status 2 |
 | A shared path can connect different test copies | Each source import supplies its target object | A test copy cannot use an import from a different copy |
@@ -818,6 +1015,9 @@ The command gives no isolation from those actions.
 | Build tools can read secrets or send private data | Untrusted builds need an isolated job without credentials and with restricted network access | An offline job with local dependencies needs no reservation token |
 | Build tools can exhaust memory or time | The job limits resources, and the loader uses the interrupt context | Cancellation stops output |
 | An output error can leave incomplete data | Consumers check status before use | Failed and short writes give status 1 |
+
+Ownership reports also disclose matching layer and component IDs.
+The caller must keep the model file stable during the path check and read.
 
 Reports disclose package names, module paths and relative file names by design.
 The caller controls access to reports.
