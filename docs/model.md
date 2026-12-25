@@ -84,6 +84,9 @@ It checks the rules below when the model meets the schema.
 
 ## Code checks
 
+A model finding stops the check before the checker loads packages.
+A design record finding does not. The checker reports record and code findings together.
+
 The checker loads the module's packages and test files with `golang.org/x/tools/go/packages`. It checks the rules below.
 
 - The module path in `go.mod` must match `module` in the model.
