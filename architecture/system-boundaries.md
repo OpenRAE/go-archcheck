@@ -12,6 +12,7 @@ A system permission cannot change a local result.
 flowchart TD
     C[cmd/starchart] -->|files and CI inputs| M[internal/model]
     C -->|validated inputs and context| K[internal/code]
+    C -->|unit, revision, bindings and build directory| K
     M -->|document values| S[schema]
     K -->|types and native names| M
 ```
@@ -20,9 +21,11 @@ The command selects `system` before the module and reservation commands.
 It controls file access, cancellation and output.
 The comparison has no package loader, adapter, credential lookup, network request or subprocess.
 
-The local Go graph combines builds and loses replacement data.
-Version 1 accepts reports from separate producers.
+The comparison accepts version 1 reports from separate producers.
+`starchart inspect -report` is the [producer for Go](#go-report-producer).
 The [Python producer](python-producer.md) supplies reports for Python packages.
+
+The producers do not start the comparison.
 
 The schema package compiles each embedded schema with its own identifier.
 It shares the compiler and the sorted leaf errors with the module check.
@@ -57,9 +60,11 @@ flowchart LR
     subgraph Build["Trusted CI boundary"]
         CI[CI operator] -->|approved policy| Policy[(System YAML)]
         Git[(Build inputs and checkout revisions)] -->|selections and commits| CI
+        Go[Go command]
     end
     subgraph Evidence["Producer boundary"]
-        A[Go and Python producers] -->|import observations| R[(Local JSON reports)]
+        G([starchart inspect -report]) -->|validated import observations| R[(Local JSON reports)]
+        A[Python producer] -->|import observations| R
     end
     subgraph Local["Checker process boundary"]
         Read([Read and validate]) -->|units, grants and reports| Compare([Compare evidence and permissions])
@@ -67,6 +72,8 @@ flowchart LR
         Read -->|input gaps| Write([Format result])
         Compare -->|observations, declarations, gaps and denials| Write
     end
+    CI -->|unit, revision and bindings| G
+    Go -->|packages, module selections and directories| G
     Policy -->|intent| Read
     CI -->|paths, expected revisions and bindings| Read
     R -->|untrusted bytes| Read
@@ -241,6 +248,99 @@ A same-unit import uses the report revision.
 Any supplied same-unit revision must agree.
 Each cross-unit import must have a provider revision and a CI binding.
 
+## Go report producer
+
+`starchart inspect -report UNIT -revision REV [-bind JSON]...` gives the import report of one Go build.
+[Inspection](inspection.md#command-interface) specifies the flags, messages and exit codes.
+The command uses the load, inventory and source evidence of that design.
+
+The caller supplies the facts that the build cannot prove.
+These are the unit ID, the checkout revision and the provider revisions.
+The build supplies all other facts.
+
+### Bindings
+
+The producer accepts the same JSON value as `starchart system -bind`.
+Thus CI writes each binding once and gives it to both commands.
+`model.ParseBinding` checks each value.
+
+The producer also rejects these bindings before the load:
+
+- A consumer that is not the report unit
+- A resolution kind that is not `go`
+- A second binding for the same original module
+
+A binding adds a revision only if its full selection equals the selection from the build.
+The comparison includes the original module, version and replacement.
+
+The producer ignores a binding that agrees with no import.
+The system check reports that binding as unused.
+
+### Selection rules
+
+The resolution comes from the module of the package that Go selected for the import.
+A nested module thus keeps its own identity, although its path starts with the path of its parent.
+
+| Build evidence | Resolution without a revision |
+| --- | --- |
+| Standard package | `standard` |
+| Package of the report module | `go`, module path, version `local` |
+| Workspace peer, which is a main module | `go`, module path, version `local` |
+| Versioned module | `go`, module path, selected version |
+| Module with a versioned replacement | As for a versioned module, plus the replacement module and version |
+| Module with a local replacement | As for a versioned module, plus `local` with the provider ID of the binding |
+| Unknown owner, or no version for a module that is not a main module | `unknown` |
+
+Imports from the report module never use a binding.
+The comparison uses the report revision for them.
+
+For a local replacement, the module path in the `go.mod` file of the selected directory must equal the original path.
+Go accepts a different path, but then the code comes from a different module.
+The caller must make sure that the provider ID names that directory.
+
+A selection without an equal binding stays in the report.
+
+| Selection without an equal binding | Report entry | System result |
+| --- | --- | --- |
+| Version or workspace peer, with or without a versioned replacement | `go` without `revision` | `unresolved-provider` for a declared unit |
+| Local replacement | `unknown` | `unresolved-provider` |
+
+A report cannot give a local replacement without a unit ID.
+Without its replacement, the entry gives a false selection. Thus the producer gives `unknown`.
+
+The same rule applies if the `go.mod` file is missing or gives a different path.
+In a vendored build, Go compiles the copy in `vendor` and gives no module directory.
+Thus a vendored local replacement also gives `unknown`.
+
+These entries are observed imports with their sites.
+Coverage thus stays `complete`, and the system check can name each site.
+
+### Report contents
+
+The producer name is `starchart`.
+Its version is the main module version in the Go build information.
+An empty version or `(devel)` gives `devel`.
+
+Each source is the path of the importing package.
+An external test package gives the path of the package under test.
+Its own path can be outside the module root.
+
+Several test variants can contain one file.
+The producer removes identical entries and uses the entry order of the [comparison result](#result-contract).
+The report omits the pseudo-import `C`, because it names no package.
+
+The scope needs explicit or proven `goos`, `goarch`, `tags` and `cgo` values.
+An unknown value stops the report.
+
+The producer reads no directory name into the report.
+Sites are relative to the module root, and a local replacement gives only the unit ID.
+
+The producer encodes the report once.
+It gives these bytes and the final line feed to `model.ParseImportReport`, which is the parser of the system check.
+
+Only accepted bytes go to standard output.
+This applies the [report schema](../schema/import-report.schema.json), the native name rules and the size limits.
+
 ## Command and evidence
 
 ```text
@@ -284,6 +384,7 @@ A collapsed target that needs a submodule gives `insufficient-detail`.
 The repair directs the user to a report with exact targets for the provider.
 
 A missing provider revision gives `unresolved-provider`.
+Its repair is `Give the exact provider selection and revision in the report. For a Go report, use starchart inspect -bind.`
 A conflicting or unused binding also gives a gap.
 Invalid policy stops comparison.
 
@@ -388,6 +489,9 @@ Report sites follow the same syntax without file access.
 | --- | --- | --- | --- |
 | CI to checker, policy integrity | Duplicate or hidden fields | Strict decoding before indexing | Repeat escaped keys and add unknown fields |
 | Producer to checker, evidence integrity | Wrong owner or stale selection | Independent expectations and bindings | Change a replacement, nested root or commit |
+| Build to Go producer, evidence integrity | Local replacement by a different module | Comparison with the declared module path | Replace a module with a directory that declares a different path |
+| Caller to Go producer, evidence integrity | Revision for a different selection | Equal full selections before a revision applies | Bind a different version |
+| Go producer to report, host data | Absolute replacement or checkout path | No directory fields in the report type, relative sites and strict path syntax | Use an absolute replacement path and search the report |
 | Files to checker, host data | Path escape or implicit access | Confined explicit reads only | Try links, drive paths, traversal and network paths |
 | Files to checker, availability | Excessive work or output | Input and result limits | Test each limit and one more |
 | Checker to log, confidentiality | Terminal commands or host paths | Fixed diagnostics and safe fields | Inject control codes and absolute paths |
@@ -437,6 +541,10 @@ A public import needs the exact grant even with a service declaration.
 
 A system grant leaves a local denial intact.
 Tests cover complete empty reports, missing evidence, Python detail and replacement identity.
+
+The Go producer makes reports for two offline modules.
+The system check allows the public package and denies the private package.
+Tests cover a nested module, both replacement forms and a version without a binding.
 
 Command tests compare both streams and all exit codes.
 Parser fuzz tests verify strict decoding and bounded failure.

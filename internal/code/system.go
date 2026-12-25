@@ -97,6 +97,8 @@ func systemGap(rule, unit string) Gap {
 		fix = "Supply -expect " + unit + "=REV."
 	case "missing-binding", model.RuleInvalidBinding:
 		fix = "Supply an independent CI binding for the exact selection."
+	case gapUnresolvedProvider:
+		fix = "Give the exact provider selection and revision in the report. For a Go report, use starchart inspect -bind."
 	case gapRevisionMismatch:
 		fix = "Regenerate the report at the expected checkout revision."
 	case gapInsufficientDetail:
@@ -343,13 +345,18 @@ func (c *systemChecker) compareBinding(r model.ImportReport, im model.ImportEvid
 		return
 	}
 	c.used[key] = true
-	a, _ := json.Marshal(selection, json.Deterministic(true))
-	bound, _ := json.Marshal(b.Resolution, json.Deterministic(true))
-	if string(a) != string(bound) {
+	if !sameResolution(selection, b.Resolution) {
 		c.gap(model.RuleInvalidBinding, r, im, provider.ID)
 		return
 	}
 	c.authorize(r, im, provider)
+}
+
+// sameResolution compares the full selections and revisions by value.
+func sameResolution(a, b model.Resolution) bool {
+	left, _ := json.Marshal(a, json.Deterministic(true))
+	right, _ := json.Marshal(b, json.Deterministic(true))
+	return string(left) == string(right)
 }
 
 func (c *systemChecker) consistent(language string, im model.ImportEvidence, provider *model.Unit) bool {

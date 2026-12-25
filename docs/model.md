@@ -219,7 +219,7 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
 starchart view [-model path] [-format html|json] [-observed [-tests] [-path FROM TO]]
 starchart reserve -repo owner/name -issue N [-designs dir]
-starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE)]
+starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
 ```
 
 All forms use the module root as the working directory.
@@ -247,7 +247,7 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 
 ## Inspection
 
-`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE)]` reads one active build without design records.
+`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]` reads one active build without design records.
 Only `-components`, `-suggest -model path` and `-snapshot REVISION -model path` read an architecture model.
 `-impact` reads reports and loads no build.
 
@@ -274,6 +274,9 @@ It does not combine files from other targets as the ordinary checker does.
 | `-head` | Empty | Read the head snapshot from this file. Requires `-impact`, `-revisions` and `-changes`. |
 | `-revisions` | Empty | Give the expected commit IDs as `BASE:HEAD`. Requires `-impact`, `-head` and `-changes`. |
 | `-changes` | Empty | Read the changed file names from this file. Requires `-impact`, `-head` and `-revisions`. |
+| `-report` | Empty | Write the import report of this module for a unit ID. Requires `-revision` and always writes JSON. |
+| `-revision` | Empty | Full Git object ID of the checkout. Requires `-report`. |
+| `-bind` | None | Revision of one selected module as a [binding](system.md#report-and-binding). Requires `-report`. Repeat for each module. |
 
 All six Boolean flags accept explicit values.
 All flags accept any order, one or two hyphens, and repetition.
@@ -407,6 +410,24 @@ A module mismatch gives status 1 with `starchart inspect: model module does not 
 The common inventory errors apply.
 
 See the [ownership report](../architecture/inspection.md#ownership-report-version-1) for grouping rules, reasons, field order and text output.
+
+### Import reports
+
+`starchart inspect -report UNIT -revision REV [-bind JSON]...` writes one import report for `starchart system`.
+See [Make a Go import report](check-system.md#make-a-go-import-report) for the steps.
+The [system reference](system.md#go-import-reports) gives the resolution rules.
+
+`-report` accepts `-tests`. It rejects `-json` and each other query.
+
+| Condition | Status | Message |
+| --- | --- | --- |
+| Binding that is not valid, for a different consumer or language, or for a module that already has one | `2` | `invalid binding` |
+| Other usage error | `2` | `invalid arguments` |
+| Unknown target, build tags or cgo setting | `1` | `set GOOS, GOARCH and CGO_ENABLED, clear GOEXPERIMENT, GOFIPS140 and settings such as GOAMD64, and omit -race, -msan, -asan and -compiler from GOFLAGS` |
+| Name or size outside the report format | `1` | `a name or size does not fit import report version 1` |
+
+Help follows each message with status `2`.
+The common inventory errors apply.
 
 ### Declaration and type queries
 

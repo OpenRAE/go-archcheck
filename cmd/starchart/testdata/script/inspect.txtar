@@ -81,10 +81,10 @@ package "example.com/m/z" "z" "production" null
 -- inventory.json --
 {"version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"packages":[{"path":"example.com/m","name":"m","variant":"production","forTest":null,"files":[{"path":"p.go","imports":[{"path":"example.com/m/z","kind":"main","module":"example.com/m","replacement":"none","line":2,"column":10}]}]},{"path":"example.com/m/z","name":"z","variant":"production","forTest":null,"files":[{"path":"z/z.go","imports":[]}]}]}
 -- help.txt --
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE)]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
-  -tests               Include separate test variants for inventory, -symbol, -path or -suggest.
+  -tests               Include separate test variants for inventory, -symbol, -path, -suggest or -report.
   -json                Write JSON. Each report has its own version.
   -symbol selector     Show a declaration and its uses in this module.
   -type selector       Check the value and pointer against -interface.
@@ -104,6 +104,9 @@ With no query, show packages and direct imports.
   -head FILE           With -impact, read the head snapshot from FILE.
   -revisions BASE:HEAD With -impact, give the commit IDs that the two snapshots must have.
   -changes FILE        With -impact, read the changed file names from FILE.
+  -report UNIT         Write the import report of this module for starchart system.
+  -revision REV        With -report, give the checkout revision of this module.
+  -bind JSON           With -report, give the revision of one selected module. Repeat for each module.
 Use -components without -tests or another query. It reads architecture/model.yaml.
 Use only one of -component, -base and -edge.
 For -components, write FILE with starchart inspect -components -json in the base checkout.
@@ -125,6 +128,10 @@ FROM must be in the module.
 TO can also be a direct import of any package in the module, except C.
 The search stops at packages outside the inventory.
 Use -suggest without selectors. Give the model path relative to the module root.
+Use -report with -revision and without -json or another query. It always writes JSON.
+Set GOOS, GOARCH and CGO_ENABLED for -report.
+REV is a full Git object ID. JSON is a -bind value of starchart system for consumer UNIT.
+Without a binding, the report gives no provider revision and the system check reports a gap.
 A gap identifies a limit of the evidence.
 -- load-error.txt --
 starchart inspect: check the Go build and its dependencies

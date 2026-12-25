@@ -566,3 +566,5 @@ starchart -reservations reservations.txt
 Each module keeps its own model and check result.
 Use [the system command](check-system.md) to compare reports from separate units.
 A system permission cannot suppress a local finding.
+
+`starchart inspect -report` [makes the report](check-system.md#make-a-go-import-report) of a Go module.

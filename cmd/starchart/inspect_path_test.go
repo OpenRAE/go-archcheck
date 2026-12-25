@@ -26,7 +26,7 @@ func TestParseInspectPathSelectors(t *testing.T) {
 		}
 		args[len(args)-1] = "example.com/m/q"
 		b, err := parseInspect(args)
-		if err != nil || a == b {
+		if err != nil || a.to == b.to {
 			t.Fatalf("selectors lost: %+v %+v %v", a, b, err)
 		}
 	}

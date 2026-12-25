@@ -70,6 +70,8 @@ The path report and the component report use JSON version `"2"`.
 All other inspection JSON uses version `"1"`.
 All reports include explicit gaps for unknown data.
 
+To supply import evidence to a system check, [make a Go import report](docs/check-system.md#make-a-go-import-report).
+
 Use [declaration and type queries](docs/check-module.md#trace-a-declaration) to find uses or check an interface.
 
 See [Inspect the current build](docs/check-module.md#inspect-the-current-build) for scope, exit statuses and safe operation.

@@ -16,11 +16,11 @@ import (
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE)]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]"
 const inspectHelp = inspectUsage + "\n" +
 	"Inspect one Go build in the current module.\n" +
 	"With no query, show packages and direct imports.\n" +
-	"  -tests               Include separate test variants for inventory, -symbol, -path or -suggest.\n" +
+	"  -tests               Include separate test variants for inventory, -symbol, -path, -suggest or -report.\n" +
 	"  -json                Write JSON. Each report has its own version.\n" +
 	"  -symbol selector     Show a declaration and its uses in this module.\n" +
 	"  -type selector       Check the value and pointer against -interface.\n" +
@@ -40,6 +40,9 @@ const inspectHelp = inspectUsage + "\n" +
 	"  -head FILE           With -impact, read the head snapshot from FILE.\n" +
 	"  -revisions BASE:HEAD With -impact, give the commit IDs that the two snapshots must have.\n" +
 	"  -changes FILE        With -impact, read the changed file names from FILE.\n" +
+	"  -report UNIT         Write the import report of this module for starchart system.\n" +
+	"  -revision REV        With -report, give the checkout revision of this module.\n" +
+	"  -bind JSON           With -report, give the revision of one selected module. Repeat for each module.\n" +
 	"Use -components without -tests or another query. It reads architecture/model.yaml.\n" +
 	"Use only one of -component, -base and -edge.\n" +
 	"For -components, write FILE with starchart inspect -components -json in the base checkout.\n" +
@@ -61,9 +64,16 @@ const inspectHelp = inspectUsage + "\n" +
 	"TO can also be a direct import of any package in the module, except C.\n" +
 	"The search stops at packages outside the inventory.\n" +
 	"Use -suggest without selectors. Give the model path relative to the module root.\n" +
+	"Use -report with -revision and without -json or another query. It always writes JSON.\n" +
+	"Set GOOS, GOARCH and CGO_ENABLED for -report.\n" +
+	"REV is a full Git object ID. JSON is a -bind value of starchart system for consumer UNIT.\n" +
+	"Without a binding, the report gives no provider revision and the system check reports a gap.\n" +
 	"A gap identifies a limit of the evidence.\n"
 
-var errInspectArguments = errors.New("invalid arguments")
+var (
+	errInspectArguments = errors.New("invalid arguments")
+	errInspectBinding   = errors.New("invalid binding")
+)
 
 type inspectOptions struct {
 	tests, json, path  bool
@@ -78,6 +88,7 @@ type inspectOptions struct {
 	edgeFrom, edgeTo   string
 	symbol, typ, iface code.Selector
 	from, to           code.InspectionSelector
+	report             reportOptions
 }
 
 func parseInspect(args []string) (inspectOptions, error) {
@@ -99,6 +110,9 @@ func parseInspect(args []string) (inspectOptions, error) {
 		if err := parseInspectPath(flags.Args(), &opts); err != nil {
 			return inspectOptions{}, err
 		}
+	}
+	if err := opts.report.bind(); err != nil {
+		return inspectOptions{}, err
 	}
 	return opts, nil
 }
@@ -134,6 +148,7 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 	})
 	flags.BoolVar(&opts.components, "components", false, "")
 	impactFlags(flags, opts)
+	reportFlags(flags, &opts.report)
 	flags.Func("component", "", nonemptyFlag(&opts.component))
 	flags.Func("base", "", nonemptyFlag(&opts.base))
 	flags.Func("edge", "", func(value string) error {
@@ -147,15 +162,19 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 	return flags
 }
 
-// impactFlags adds the flags of the snapshot and impact queries.
-func impactFlags(flags *flag.FlagSet, opts *inspectOptions) {
-	flags.Func("snapshot", "", func(value string) error {
-		if !model.ValidRevision(value) {
-			return errInspectArguments
-		}
-		opts.snapshot = value
+// reportFlags adds the flags of the import report query.
+func reportFlags(flags *flag.FlagSet, opts *reportOptions) {
+	flags.Func("report", "", validFlag(&opts.unit, model.ValidUnitID))
+	flags.Func("revision", "", validFlag(&opts.revision, model.ValidRevision))
+	flags.Func("bind", "", func(value string) error {
+		opts.arguments = append(opts.arguments, value)
 		return nil
 	})
+}
+
+// impactFlags adds the flags of the snapshot and impact queries.
+func impactFlags(flags *flag.FlagSet, opts *inspectOptions) {
+	flags.Func("snapshot", "", validFlag(&opts.snapshot, model.ValidRevision))
 	flags.BoolVar(&opts.impact, "impact", false, "")
 	flags.Func("package", "", func(value string) error {
 		if !code.InspectionSelectorPath(value) {
@@ -177,8 +196,13 @@ func impactFlags(flags *flag.FlagSet, opts *inspectOptions) {
 }
 
 func nonemptyFlag(dst *string) func(string) error {
+	return validFlag(dst, func(value string) bool { return value != "" })
+}
+
+// validFlag keeps only a value that passes the check.
+func validFlag(dst *string, check func(string) bool) func(string) error {
 	return func(value string) error {
-		if value == "" {
+		if !check(value) {
 			return errInspectArguments
 		}
 		*dst = value
@@ -189,7 +213,7 @@ func nonemptyFlag(dst *string) func(string) error {
 func validateInspectQueries(opts inspectOptions) error {
 	hasSymbol, hasType, hasInterface := opts.symbol != (code.Selector{}), opts.typ != (code.Selector{}), opts.iface != (code.Selector{})
 	queries := 0
-	for _, active := range []bool{hasSymbol, hasType || hasInterface, opts.path, opts.components, opts.suggest, opts.snapshot != "", opts.impact} {
+	for _, active := range []bool{hasSymbol, hasType || hasInterface, opts.path, opts.components, opts.suggest, opts.snapshot != "", opts.impact, opts.report.unit != ""} {
 		if active {
 			queries++
 		}
@@ -202,6 +226,9 @@ func validateInspectQueries(opts inspectOptions) error {
 	}
 	if !validImpactInputs(opts) {
 		return errInspectArguments
+	}
+	if err := opts.report.validate(opts.json); err != nil {
+		return err
 	}
 	return validateComponentQueries(opts)
 }
@@ -268,7 +295,7 @@ func runInspect(ctx context.Context, args []string, fsys fs.FS, dir string, stdo
 	if err != nil {
 		message := inspectHelp
 		if !errors.Is(err, flag.ErrHelp) {
-			message = "starchart inspect: invalid arguments\n" + message
+			message = "starchart inspect: " + err.Error() + "\n" + message
 		}
 		if err = inspectMessage(stderr, message); err != nil {
 			return 1
@@ -297,7 +324,7 @@ func inspectionDiagnostic(err error) string {
 		code.ErrInspectionRoot, code.ErrInspectionIncomplete, code.ErrInspectionNoMatch, code.ErrInspectionAmbiguous,
 		code.ErrInspectionInterface, code.ErrInspectionSource, code.ErrInspectionTarget,
 		code.ErrComponentsEmpty, code.ErrComponentUnknown, code.ErrComponentModule, code.ErrComponentNoOwner, code.ErrComponentEdge,
-		errInspectModel,
+		code.ErrImportScope, code.ErrImportReport, errInspectModel,
 	} {
 		if errors.Is(err, known) {
 			return known.Error()

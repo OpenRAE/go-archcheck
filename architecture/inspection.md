@@ -17,15 +17,17 @@ It uses the current directory as the module root.
 
 Only `-components`, `-suggest -model path` and `-snapshot REVISION -model path` read an architecture model.
 No query reads a design record, a reservation or the Git repository.
+
+`-report` and `-snapshot` accept the checkout revision as an argument.
 The ordinary command and `reserve` keep their flags and exit status.
 
 The help text is as follows.
 
 ```text
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE)]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
-  -tests               Include separate test variants for inventory, -symbol, -path or -suggest.
+  -tests               Include separate test variants for inventory, -symbol, -path, -suggest or -report.
   -json                Write JSON. Each report has its own version.
   -symbol selector     Show a declaration and its uses in this module.
   -type selector       Check the value and pointer against -interface.
@@ -45,6 +47,9 @@ With no query, show packages and direct imports.
   -head FILE           With -impact, read the head snapshot from FILE.
   -revisions BASE:HEAD With -impact, give the commit IDs that the two snapshots must have.
   -changes FILE        With -impact, read the changed file names from FILE.
+  -report UNIT         Write the import report of this module for starchart system.
+  -revision REV        With -report, give the checkout revision of this module.
+  -bind JSON           With -report, give the revision of one selected module. Repeat for each module.
 Use -components without -tests or another query. It reads architecture/model.yaml.
 Use only one of -component, -base and -edge.
 For -components, write FILE with starchart inspect -components -json in the base checkout.
@@ -66,16 +71,20 @@ FROM must be in the module.
 TO can also be a direct import of any package in the module, except C.
 The search stops at packages outside the inventory.
 Use -suggest without selectors. Give the model path relative to the module root.
+Use -report with -revision and without -json or another query. It always writes JSON.
+Set GOOS, GOARCH and CGO_ENABLED for -report.
+REV is a full Git object ID. JSON is a -bind value of starchart system for consumer UNIT.
+Without a binding, the report gives no provider revision and the system check reports a gap.
 A gap identifies a limit of the evidence.
 ```
 
 General help prints the same first line before the flag list.
 Ordinary error messages stay the same.
-A separate Go `flag.FlagSet` uses `ContinueOnError`, six Boolean flags and twelve string flags.
+A separate Go `flag.FlagSet` uses `ContinueOnError`, six Boolean flags and fifteen string flags.
 
 All Boolean flags start at false.
 Go flag syntax permits any flag order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
-The last value of each flag applies.
+The last value of each flag applies, except that each `-bind` adds one binding.
 
 Flag processing stops at `--` or the first operand.
 If `-path` is false, the command accepts no operands.
@@ -94,6 +103,14 @@ The path cannot start with a hyphen.
 A syntax error in any occurrence gives status 2 before file access.
 
 The command rejects `-path` with `-symbol`, `-type` or `-interface` before the load.
+
+`-report` selects the [import report](system-boundaries.md#go-report-producer).
+It needs `-revision` and accepts `-tests` and any number of `-bind` flags.
+The output is always JSON.
+
+`-revision` and `-bind` need `-report`.
+The command rejects `-report` with `-json` or a different query.
+The unit ID and revision use the [report rules](system-boundaries.md#document-conventions).
 
 The first operand selects the source package.
 The second selects the target package.
@@ -124,8 +141,11 @@ Selectors supply no file names, Go patterns or build flags.
 The command discards the flag parser output.
 It sends the help text to standard error on `flag.ErrHelp` (`-h` or `-help`).
 
+For an invalid `-bind` value it sends `starchart inspect: invalid binding` and then the help text.
+This includes a different consumer and a second binding for one module.
+
 For other usage errors it sends `starchart inspect: invalid arguments` and then the help text.
-Both cases give status 2.
+All these cases give status 2.
 
 Status 0 gives one full report on standard output.
 This includes an empty inventory and a path query without a connection.
@@ -143,6 +163,8 @@ The following errors give status 1.
 | Missing or conflicting evidence, including duplicate identities | `incomplete package inventory` |
 | No selected source in the module | `source package not in module inventory` |
 | No selected target in the graph | `target package not in import graph` |
+| Unknown target, tags or cgo setting for `-report` | `set GOOS, GOARCH and CGO_ENABLED, clear GOEXPERIMENT, GOFIPS140 and settings such as GOAMD64, and omit -race, -msan, -asan and -compiler from GOFLAGS` |
+| Import report outside the version 1 rules | `a name or size does not fit import report version 1` |
 | Context cancellation | `inspection canceled` |
 | Report encoding or write error | `cannot write report` |
 
@@ -159,6 +181,9 @@ Consumers must check the exit status.
 `code.Inspect(ctx, dir, tests)` gives the command one inventory or an error category.
 `code.InspectPath(ctx, dir, tests, from, to)` accepts two package identities.
 It gives the command one path report or an error category.
+
+`code.InspectImports(ctx, dir, tests, header, bindings)` accepts the caller facts of an import report.
+It gives the command validated JSON bytes or an error category.
 
 All inspection operations use `loadInspection` for one load and validation path.
 The loader accepts optional path evidence and retains typed packages for semantic queries.
@@ -210,9 +235,9 @@ The public package API does not give all these settings.
 
 | Field | Evidence |
 | --- | --- |
-| `goVersion` | Unknown: the module language version and the Starchart runtime cannot identify the selected Go toolchain. [Component reports and snapshots](#build-settings) read more evidence. |
+| `goVersion` | Unknown: the module language version and the Starchart runtime cannot identify the selected Go toolchain. [More evidence](#build-settings) exists for some queries. |
 | `goos`, `goarch` | Each explicit target setting from known Go target names in the Go driver environment after a successful load |
-| `tags` | Unknown: the driver does not give the effective tag list. [Component reports and snapshots](#build-settings) read more evidence. |
+| `tags` | Unknown: the driver does not give the effective tag list. [More evidence](#build-settings) exists for some queries. |
 | `cgo` | False for explicit `CGO_ENABLED=0`, true for explicit `CGO_ENABLED=1` or a selected source import of `C` |
 | `tests` | The Boolean value from the command |
 
@@ -232,7 +257,7 @@ This query always uses the Go driver, because another driver cannot answer for t
 The loader makes this query only when the first two sources have no value.
 If the query fails, the load stops.
 
-Only the component queries and snapshots use these flags for a scope setting.
+Only the component queries, snapshots and the import report use these flags for a scope setting.
 
 Host defaults cannot prove the target.
 The caller controls the revision and the stability of the workspace during inspection.
@@ -777,8 +802,8 @@ No component matrix or second build is necessary.
 
 ### Build settings
 
-[Comparison](component-comparison.md#compatibility) needs the Go toolchain and the build tags.
-The component queries and [snapshots](package-impact.md#capture) read these two settings after a successful load.
+[Comparison](component-comparison.md#compatibility) needs the Go toolchain and the build tags, and the [import report](system-boundaries.md#go-report-producer) needs the tags.
+The component queries, [snapshots](package-impact.md#capture) and the import report read these two settings after a successful load.
 The other queries keep their scope and gaps.
 
 | Field | Evidence |
