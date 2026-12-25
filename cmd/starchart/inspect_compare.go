@@ -47,10 +47,14 @@ func renderComparison(w io.Writer, r code.ComponentComparison, jsonOutput bool) 
 	if err := renderComparisonHeader(w, r.Query, r.Version, r.Scope, r.Gaps, r.TestSupport); err != nil {
 		return err
 	}
+	return renderComparisonChanges(w, r)
+}
+
+func renderComparisonChanges(w io.Writer, r code.ComponentComparison) error {
 	if err := renderPackageChanges(w, r.Packages); err != nil {
 		return err
 	}
-	if err := renderImportChanges(w, r.Imports); err != nil {
+	if err := renderImportChanges(w, "", r.Imports); err != nil {
 		return err
 	}
 	for _, e := range r.Edges.Added {
@@ -98,14 +102,14 @@ func renderPackageChanges(w io.Writer, p code.PackageChanges) error {
 	return nil
 }
 
-func renderImportChanges(w io.Writer, changes code.ImportChanges) error {
+func renderImportChanges(w io.Writer, indent string, changes code.ImportChanges) error {
 	for _, imp := range changes.Added {
-		if err := renderComponentImport(w, "import added", imp); err != nil {
+		if err := renderComponentImport(w, indent+"import added", imp); err != nil {
 			return err
 		}
 	}
 	for _, imp := range changes.Removed {
-		if err := renderComponentImport(w, "import removed", imp); err != nil {
+		if err := renderComponentImport(w, indent+"import removed", imp); err != nil {
 			return err
 		}
 	}

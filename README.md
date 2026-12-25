@@ -63,6 +63,9 @@ See [Measure component dependencies](docs/check-module.md#measure-component-depe
 To show the changes since a base report, use `starchart inspect -components -base base.json`.
 See [Compare component dependencies](docs/check-module.md#compare-component-dependencies).
 
+To try an import removal or an ownership change before an edit, use `-omit` or `-model` with `-components`.
+See [Try a change before an edit](docs/check-module.md#try-a-change-before-an-edit).
+
 To find the packages and tests that a change can affect, write a snapshot of each revision and use `starchart inspect -impact`.
 See [Trace a package change](docs/check-module.md#trace-a-package-change).
 

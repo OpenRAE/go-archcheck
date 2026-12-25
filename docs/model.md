@@ -219,7 +219,7 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
 starchart view [-model path] [-format html|json] [-observed [-tests] [-path FROM TO]]
 starchart reserve -repo owner/name -issue N [-designs dir]
-starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
+starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | [-edge FROM:TO] [-omit PATH:PATH | -model path]] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
 ```
 
 All forms use the module root as the working directory.
@@ -247,8 +247,11 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 
 ## Inspection
 
-`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]` reads one active build without design records.
+`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | [-edge FROM:TO] [-omit PATH:PATH | -model path]] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]` reads one active build without design records.
+
 Only `-components`, `-suggest -model path` and `-snapshot REVISION -model path` read an architecture model.
+With `-model path`, `-components` reads a second model for a [trial](#component-trial).
+
 `-impact` reads reports and loads no build.
 
 It preserves the build environment and disables external package drivers.
@@ -265,9 +268,10 @@ It does not combine files from other targets as the ordinary checker does.
 | `-components` | `false` | Count the direct component dependencies of the production build. |
 | `-component` | Empty | Show one component and its edges. Requires `-components` and a component ID from the model. |
 | `-base` | Empty | Show the changes since the component report in this file. Requires `-components`. With `-impact`, read the base snapshot from this file. |
-| `-edge` | Empty | Show one component dependency and its return path. Requires `-components` and `FROM:TO`. |
+| `-edge` | Empty | Show one component dependency and its return path. Requires `-components` and `FROM:TO`. With a trial, select the cycle. |
+| `-omit` | Empty | Try the build without the imports of the second package in the first package. Requires `-components` and `PATH:PATH`. |
 | `-suggest` | `false` | Show candidate layers and component owners. |
-| `-model path` | None | Use a validated model with `-suggest` or `-snapshot` only. |
+| `-model path` | None | Use a validated model with `-suggest`, `-snapshot` or `-components` only. With `-components`, try this model on the same build. |
 | `-snapshot` | Empty | Write a JSON snapshot with this commit ID. The snapshot always includes tests. |
 | `-impact` | `false` | Show the owners, importers and candidate tests of affected packages. Requires `-base`. |
 | `-package` | Empty | Propose a change to this package. Requires `-impact`. |
@@ -288,7 +292,7 @@ With `-path`, exactly two operands are required after the flags.
 
 The command accepts `-suggest` with `-tests`, `-json` and an optional `-model path` or `-model=path`.
 It rejects operands and combinations with an active `-path`, `-components`, `-symbol`, `-type` or `-interface`.
-An explicit model requires a final true value for `-suggest`, or `-snapshot`.
+An explicit model requires a final true value for `-suggest` or `-components`, or `-snapshot`.
 
 Each model argument must be a nonempty relative path with forward slashes.
 Each segment must match `^[A-Za-z0-9_.-]+$` and must differ from `.` and `..`.
@@ -299,6 +303,8 @@ A syntax error in any occurrence gives status 2 before file access.
 The command rejects `-path` with `-symbol`, `-type` or `-interface` before the load.
 It also rejects `-components` with `-tests` or another query.
 Only one of `-component`, `-base` and `-edge` is valid, and none of them permits an empty value.
+
+Only one of `-omit` and `-model` is valid with `-components`. The command rejects both with `-component` and `-base`.
 
 The command rejects `-snapshot` and `-impact` with `-tests` or another query.
 `-impact` accepts `-package`, or `-head` with `-revisions` and `-changes`, but not both.
@@ -781,6 +787,82 @@ Each of these conditions gives status `1` and no report, in addition to the cond
 | No dependency between the components of `-edge` | `component dependency not found` |
 
 The [comparison design](../architecture/component-comparison.md) defines the complete contract.
+
+### Component trial
+
+`-components` with `-omit PATH:PATH` or `-model path` compares two views of one production build.
+
+The first view is the current build with `architecture/model.yaml`.
+The second view has one assumption:
+
+- `-omit` hides each direct import of the second package in the first package.
+- `-model` applies the owners and permissions of a second model to the same packages.
+
+`-edge FROM:TO` is optional and selects a cycle.
+The command writes only the report. The ordinary check does not use a trial.
+
+The second model must be a valid model below the module root.
+It must have the `version`, `module` and `test_support` of the current model.
+
+It must give each production package a component. This rule excludes test support packages.
+
+The JSON report has the fields of a [component comparison](#component-comparison), with the `query` value `"component-trial"` and version `"1"`.
+`base` is the first view and `current` is the second view.
+These fields follow in the order below.
+
+| Report element | Fields |
+| --- | --- |
+| Report | `assumption`, `unevaluated`, `support`, `cycle`, `permissions`, `restrictions`, `findings`. |
+| Assumption | `omitted` with the package import and its sites, or `model` with the path. The other field is `null`. |
+| Support | `from`, `to`, `added`, `removed` with package imports. |
+| Cycle | `from`, `to`, `before`, `after`. The value is `null` without `-edge`. |
+| Before, after | `found`, `sites`, `forwardPath`, `returnPath`. |
+| Permissions, restrictions | `added`, `removed` with `field`, `id` and `value`. |
+| Findings | `added`, `removed` with `location`, `rule`, `message` and `fix`. |
+
+`support` has the dependencies that both views contain with different package imports.
+
+`forwardPath` is a shortest path from the first component of `-edge` to the second. `returnPath` is a shortest path back.
+
+`found` is true only when both paths exist.
+`sites` is the number of different import sites on the two paths.
+
+`permissions` compares the fields of the two models that permit a dependency.
+`restrictions` compares the fields that forbid a dependency or apply a rule to more code.
+Both lists include the fields that only an unevaluated check uses.
+
+An added permission or a removed restriction makes the policy wider.
+A removed permission or an added restriction makes it narrower.
+
+When only one model has a rule, `restrictions` also gives its `rules.except_components` entries.
+These entries name the components that the rule does not restrict.
+
+The [trial design](../architecture/component-trial.md#permissions-and-restrictions) gives the fields of each list.
+
+`findings` covers the layer, test support, component, external module and `forbid_imports` checks.
+
+`unevaluated` lists the checks that the trial does not make:
+
+- Compilation, tests and runtime behavior.
+- The symbol, import path and method rules.
+- Test files and files outside this build.
+- Component patterns without a package, and the owners of test support packages.
+- Design records.
+
+A complete report gives status `0`, also with a new finding.
+Each of these conditions gives status `1` and no report, in addition to the conditions for component reports.
+
+| Condition | Message |
+| --- | --- |
+| Second model that the command cannot read, does not permit or finds invalid | `check the proposed model; run starchart with -model for its findings` |
+| Different value in the second model | `proposed model is incompatible: different` and `version`, `module` or `test_support` |
+| Production package without a component in the second model | `proposed model is incomplete: package has no component` |
+| Unknown setting in the build | `current report is incomplete: unknown` and the field name |
+| Other missing evidence | `current report is incomplete: evidence gap` |
+| No dependency between the components of `-edge` | `component dependency not found` |
+| No import for `-omit` in the build | `package import not found` |
+
+The [trial design](../architecture/component-trial.md) defines the complete contract.
 
 ### Package impact
 

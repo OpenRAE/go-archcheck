@@ -109,10 +109,8 @@ func CompareComponents(ctx context.Context, dir string, m *model.Model, base []b
 
 // ExplainComponentEdge finds the sites and the return path of one dependency in the current build.
 func ExplainComponentEdge(ctx context.Context, dir string, m *model.Model, from, to string) (ComponentExplanation, error) {
-	for _, id := range []string{from, to} {
-		if !slices.ContainsFunc(m.Components, func(c model.Component) bool { return c.ID == id }) {
-			return ComponentExplanation{}, ErrComponentUnknown
-		}
+	if err := checkComponentIDs(m, from, to); err != nil {
+		return ComponentExplanation{}, err
 	}
 	r, err := InspectComponents(ctx, dir, m, "")
 	if err != nil {

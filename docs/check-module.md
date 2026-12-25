@@ -282,6 +282,56 @@ See the [comparison reference](model.md#component-comparison) for the other mess
 If the command reports `unknown goVersion`, use a released Go toolchain.
 A development toolchain has no release version.
 
+### Try a change before an edit
+
+Use a trial to see if a removed import or a different owner removes a component cycle.
+The trial changes no file.
+
+1. Set `GOOS`, `GOARCH` and `CGO_ENABLED` for the build.
+
+   ```sh
+   export GOOS=linux GOARCH=amd64 CGO_ENABLED=0
+   ```
+
+2. Show the import sites of one dependency on the cycle.
+
+   ```sh
+   starchart inspect -components -edge api:store
+   ```
+
+3. Try one of these changes.
+   - To hide one package import, give the package with the import first.
+
+     ```sh
+     starchart inspect -components -edge api:store -omit example.com/m/client:example.com/m/store
+     ```
+
+   - To change owners or permissions, copy `architecture/model.yaml` to a new file below the module root. Edit the copy, then try it.
+
+     ```sh
+     starchart inspect -components -edge api:store -model proposed.yaml
+     ```
+
+4. Read the `after` line.
+   - `found=true` shows that a cycle remains. The `forward` and `return` lines give the imports that keep it.
+   - `found=false` applies only to the two components of `-edge`. Read the `edge added` lines to find new cycles.
+5. Read the `permission`, `restriction` and `finding` lines.
+   - `permission added` or `restriction removed` shows a wider policy. It can remove a finding while the import stays.
+   - `permission removed` or `restriction added` shows a narrower policy.
+   - A `rules.except_components` entry names a component that the rule does not restrict. Compare these entries when a rule has a new ID.
+   - A finding with new text, such as a changed rule description, is one removed finding and one added finding.
+6. After you edit the real files, run the [ordinary check](#run-the-check) and the tests.
+
+The `sites` value is the number of import sites to inspect. It does not estimate the cost of the change.
+
+The `unevaluated` line lists the checks that a trial does not make.
+For example, an omitted import can leave code that does not compile.
+
+If the command reports `package import not found` or `component dependency not found`, the current build does not have your selection.
+Run `starchart inspect -components` to see the current imports.
+
+See the [trial reference](model.md#component-trial) for the fields and the other messages.
+
 ### Trace a package change
 
 Use `-impact` to find the owners, importers and candidate tests of changed packages.

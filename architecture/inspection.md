@@ -8,6 +8,8 @@ The [model](model.yaml) gives the component boundaries.
 
 The [component report](#component-report-version-2) uses the inventory for the measurements in [decision 0013](../docs/decisions/0013-structural-metrics.md).
 [Component comparison](component-comparison.md) specifies the base report and the edge query.
+
+[Component trial](component-trial.md) specifies the trial of an import removal or a second model.
 [Package impact](package-impact.md) specifies snapshots and the query for changed packages.
 
 ## Command interface
@@ -15,7 +17,7 @@ The [component report](#component-report-version-2) uses the inventory for the m
 The command package selects `inspect` before the ordinary flag check.
 It uses the current directory as the module root.
 
-Only `-components`, `-suggest -model path` and `-snapshot REVISION -model path` read an architecture model.
+Only `-components`, also with `-model path`, `-suggest -model path` and `-snapshot REVISION -model path` read an architecture model.
 No query reads a design record, a reservation or the Git repository.
 
 `-report` and `-snapshot` accept the checkout revision as an argument.
@@ -24,7 +26,7 @@ The ordinary command and `reserve` keep their flags and exit status.
 The help text is as follows.
 
 ```text
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | [-edge FROM:TO] [-omit PATH:PATH | -model path]] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
   -tests               Include separate test variants for inventory, -symbol, -path, -suggest or -report.
@@ -38,9 +40,12 @@ With no query, show packages and direct imports.
   -base FILE           With -components, show the changes since the component report in FILE.
                        With -impact, read the base snapshot from FILE.
   -edge FROM:TO        With -components, show one dependency and its shortest return path.
+                       With -omit or -model, show this cycle before and after the trial.
+  -omit PATH:PATH      With -components, try the build without one package import.
   -suggest             Show candidate layers and component owners.
   -model path          With -suggest, compare the packages with a local model.
                        With -snapshot, add the package owners of a local model.
+                       With -components, try this model on the same build.
   -snapshot REVISION   Write a JSON snapshot with the commit ID of this checkout.
   -impact              Show the owners, importers and candidate tests of affected packages.
   -package PATH        With -impact, propose a change to one package in the base snapshot.
@@ -52,6 +57,9 @@ With no query, show packages and direct imports.
   -bind JSON           With -report, give the revision of one selected module. Repeat for each module.
 Use -components without -tests or another query. It reads architecture/model.yaml.
 Use only one of -component, -base and -edge.
+Use only one of -omit and -model, without -component or -base. A trial changes no file.
+Give the package with the import first in -omit. Use two package paths of this module.
+Set GOOS, GOARCH and CGO_ENABLED for a trial. After an edit, run starchart and the tests.
 For -components, write FILE with starchart inspect -components -json in the base checkout.
 Each FILE must be a regular file below the current directory. Use forward slashes.
 Use only letters, digits, _, . and - in each part of the name.
@@ -80,7 +88,7 @@ A gap identifies a limit of the evidence.
 
 General help prints the same first line before the flag list.
 Ordinary error messages stay the same.
-A separate Go `flag.FlagSet` uses `ContinueOnError`, six Boolean flags and fifteen string flags.
+A separate Go `flag.FlagSet` uses `ContinueOnError`, six Boolean flags and sixteen string flags.
 
 All Boolean flags start at false.
 Go flag syntax permits any flag order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
@@ -94,7 +102,7 @@ A true `-suggest` selects ownership candidates.
 The command accepts `-suggest` with `-tests`, `-json` and an optional `-model path` or `-model=path`.
 It rejects operands and combinations with an active `-path`, `-components`, `-symbol`, `-type` or `-interface`.
 
-An explicit model requires a final true value for `-suggest`, or `-snapshot`.
+An explicit model requires a final true value for `-suggest` or `-components`, or `-snapshot`.
 Each model argument must be a nonempty relative path with forward slashes.
 Each segment must match `^[A-Za-z0-9_.-]+$` and must differ from `.` and `..`.
 
@@ -963,7 +971,7 @@ flowchart LR
 | Boundary and threat | Control | Verification |
 | --- | --- | --- |
 | Caller flags change the build | Only the fixed production query reaches Go | Invalid flags fail before a load |
-| Arguments select other files | The query has one fixed model path | A model flag is a usage error |
+| Arguments select other files | The report has one fixed model path. Only a [trial](component-trial.md#data-flow-and-protection) reads a second model, below the module root. | A path outside the module root is a usage error |
 | A model gives false ownership | Full validation and module equality | Overlap, foreign modules and missing owners stop output |
 | A filter hides incomplete evidence | All assignments and imports precede selection | An unknown import outside the selection stops output |
 | Repeated sites change counts | One edge per ordered owner pair | Duplicate sites leave both counts unchanged |

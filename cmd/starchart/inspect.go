@@ -16,7 +16,7 @@ import (
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | [-edge FROM:TO] [-omit PATH:PATH | -model path]] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]"
 const inspectHelp = inspectUsage + "\n" +
 	"Inspect one Go build in the current module.\n" +
 	"With no query, show packages and direct imports.\n" +
@@ -31,9 +31,12 @@ const inspectHelp = inspectUsage + "\n" +
 	"  -base FILE           With -components, show the changes since the component report in FILE.\n" +
 	"                       With -impact, read the base snapshot from FILE.\n" +
 	"  -edge FROM:TO        With -components, show one dependency and its shortest return path.\n" +
+	"                       With -omit or -model, show this cycle before and after the trial.\n" +
+	"  -omit PATH:PATH      With -components, try the build without one package import.\n" +
 	"  -suggest             Show candidate layers and component owners.\n" +
 	"  -model path          With -suggest, compare the packages with a local model.\n" +
 	"                       With -snapshot, add the package owners of a local model.\n" +
+	"                       With -components, try this model on the same build.\n" +
 	"  -snapshot REVISION   Write a JSON snapshot with the commit ID of this checkout.\n" +
 	"  -impact              Show the owners, importers and candidate tests of affected packages.\n" +
 	"  -package PATH        With -impact, propose a change to one package in the base snapshot.\n" +
@@ -45,6 +48,9 @@ const inspectHelp = inspectUsage + "\n" +
 	"  -bind JSON           With -report, give the revision of one selected module. Repeat for each module.\n" +
 	"Use -components without -tests or another query. It reads architecture/model.yaml.\n" +
 	"Use only one of -component, -base and -edge.\n" +
+	"Use only one of -omit and -model, without -component or -base. A trial changes no file.\n" +
+	"Give the package with the import first in -omit. Use two package paths of this module.\n" +
+	"Set GOOS, GOARCH and CGO_ENABLED for a trial. After an edit, run starchart and the tests.\n" +
 	"For -components, write FILE with starchart inspect -components -json in the base checkout.\n" +
 	"Each FILE must be a regular file below the current directory. Use forward slashes.\n" +
 	"Use only letters, digits, _, . and - in each part of the name.\n" +
@@ -86,6 +92,7 @@ type inspectOptions struct {
 	components         bool
 	component, base    string
 	edgeFrom, edgeTo   string
+	trial              code.Trial
 	symbol, typ, iface code.Selector
 	from, to           code.InspectionSelector
 	report             reportOptions
@@ -151,6 +158,14 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 	reportFlags(flags, &opts.report)
 	flags.Func("component", "", nonemptyFlag(&opts.component))
 	flags.Func("base", "", nonemptyFlag(&opts.base))
+	flags.Func("omit", "", func(value string) error {
+		from, to, _ := strings.Cut(value, ":")
+		if !code.InspectionSelectorPath(from) || !code.InspectionSelectorPath(to) {
+			return errInspectArguments
+		}
+		opts.trial.OmitFrom, opts.trial.OmitTo = from, to
+		return nil
+	})
 	flags.Func("edge", "", func(value string) error {
 		from, to, _ := strings.Cut(value, ":")
 		if from == "" || to == "" {
@@ -221,7 +236,7 @@ func validateInspectQueries(opts inspectOptions) error {
 	if queries > 1 || hasType != hasInterface || opts.tests && (hasType || opts.components || opts.snapshot != "" || opts.impact) {
 		return errInspectArguments
 	}
-	if opts.model != "" && !opts.suggest && opts.snapshot == "" {
+	if opts.model != "" && !opts.suggest && !opts.components && opts.snapshot == "" {
 		return errInspectArguments
 	}
 	if !validImpactInputs(opts) {
@@ -230,7 +245,26 @@ func validateInspectQueries(opts inspectOptions) error {
 	if err := opts.report.validate(opts.json); err != nil {
 		return err
 	}
+	if err := validateTrial(opts); err != nil {
+		return err
+	}
 	return validateComponentQueries(opts)
+}
+
+// trying reports whether a component query has a trial.
+func (o *inspectOptions) trying() bool {
+	return o.components && (o.trial.OmitFrom != "" || o.model != "")
+}
+
+// validateTrial permits one trial of the complete component report.
+func validateTrial(opts inspectOptions) error {
+	if opts.trial.OmitFrom != "" && (!opts.components || opts.model != "") {
+		return errInspectArguments
+	}
+	if opts.trying() && (opts.component != "" || opts.base != "") {
+		return errInspectArguments
+	}
+	return nil
 }
 
 // validImpactInputs requires a base snapshot with either one package or all head inputs.
@@ -324,7 +358,7 @@ func inspectionDiagnostic(err error) string {
 		code.ErrInspectionRoot, code.ErrInspectionIncomplete, code.ErrInspectionNoMatch, code.ErrInspectionAmbiguous,
 		code.ErrInspectionInterface, code.ErrInspectionSource, code.ErrInspectionTarget,
 		code.ErrComponentsEmpty, code.ErrComponentUnknown, code.ErrComponentModule, code.ErrComponentNoOwner, code.ErrComponentEdge,
-		code.ErrImportScope, code.ErrImportReport, errInspectModel,
+		code.ErrPackageImport, code.ErrImportScope, code.ErrImportReport, errInspectModel, errTrialModel,
 	} {
 		if errors.Is(err, known) {
 			return known.Error()

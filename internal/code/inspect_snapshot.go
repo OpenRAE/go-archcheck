@@ -31,11 +31,8 @@ func InspectSnapshot(ctx context.Context, dir, revision string, m *model.Model) 
 	if err := matchModule(dir, m); err != nil {
 		return nil, err
 	}
-	r, err := Inspect(ctx, dir, true)
+	r, err := inspectBuild(ctx, dir, true)
 	if err != nil {
-		return nil, err
-	}
-	if err := addBuildSettings(ctx, dir, &r, load); err != nil {
 		return nil, err
 	}
 	s := newSnapshot(r, revision, m)

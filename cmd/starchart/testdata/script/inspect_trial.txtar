@@ -1,0 +1,329 @@
+# A trial reads one or two models and one production build, without a token.
+env GOWORK=off
+env GOPROXY=off
+env GOTOOLCHAIN=local
+env GH_TOKEN=
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+exitcode 1 starchart -designs=.
+! stdout .
+cp stderr check.txt
+exitcode 0 starchart inspect -components -json
+cp stdout report.json
+
+# The edge query shows the import sites of the selected cycle.
+exitcode 0 starchart inspect -components -edge api:store
+! stderr .
+stdout '^    site "internal/client/client.go":3:10$'
+stdout '^    site "internal/jobs/jobs.go":3:10$'
+stdout '^returnPath found=true$'
+
+# The import in jobs keeps the cycle after the omission of the import in client.
+exitcode 0 starchart inspect -components -edge api:store -omit example.com/m/internal/client:example.com/m/internal/store
+! stderr .
+cmpenv stdout remaining.txt
+exitcode 0 starchart inspect -json -omit example.com/m/internal/client:example.com/m/internal/store -edge api:store -components
+! stderr .
+cmpenv stdout remaining.json
+
+# A move of jobs gives the finding a new owner and keeps every import.
+exitcode 0 starchart inspect -components -edge api:store -model next/moved.yaml
+! stderr .
+cmpenv stdout moved.txt
+
+# A different grant removes the findings of api but no import. The store loses its permission.
+exitcode 0 starchart inspect -components -model next/granted.yaml
+! stderr .
+stdout '^permission added "components.depends_on" "api" "store"$'
+stdout '^permission removed "components.depends_on" "store" "api"$'
+stdout '^finding removed "internal/client/client.go:3" "component-dependency" '
+stdout '^finding added "internal/store/store.go:3" "component-dependency" '
+! stdout '^(import|edge|support|cycle) '
+
+# A new rule is a restriction. A trial without the rule shows a wider policy and no permission.
+exitcode 0 starchart inspect -components -model next/ruled.yaml
+! stderr .
+stdout '^restriction added "rules.forbid_imports" "no-store" "example.com/m/internal/store"$'
+stdout '^finding added "internal/client/client.go:3" "no-store" '
+! stdout '^permission '
+cp architecture/model.yaml original.yaml
+cp next/ruled.yaml architecture/model.yaml
+exitcode 0 starchart inspect -components -model original.yaml
+! stderr .
+stdout '^restriction removed "rules.forbid_imports" "no-store" "example.com/m/internal/store"$'
+stdout '^finding removed "internal/client/client.go:3" "no-store" '
+! stdout '^permission '
+cp original.yaml architecture/model.yaml
+
+# Stale selections stop the trial.
+exitcode 1 starchart inspect -components -omit example.com/m/internal/store:example.com/m/internal/client
+! stdout .
+cmp stderr no-import.txt
+exitcode 1 starchart inspect -components -edge store:lone -omit example.com/m/internal/client:example.com/m/internal/store
+! stdout .
+cmp stderr no-edge.txt
+exitcode 1 starchart inspect -components -edge api:private-marker -model next/moved.yaml
+! stdout .
+cmp stderr no-component.txt
+
+# Unusable second models stop the trial, and their content stays out of the message.
+exitcode 1 starchart inspect -components -model next/absent.yaml
+! stdout .
+cmp stderr model.txt
+exitcode 1 starchart inspect -components -model next/private-marker.yaml
+! stdout .
+cmp stderr model.txt
+exitcode 1 starchart inspect -components -model next/support.yaml
+! stdout .
+cmp stderr support.txt
+exitcode 1 starchart inspect -components -model next/version.yaml
+! stdout .
+cmp stderr version.txt
+exitcode 1 starchart inspect -components -model next/unowned.yaml
+! stdout .
+cmp stderr unowned.txt
+
+# An unknown setting stops the trial.
+env GOARCH=
+exitcode 1 starchart inspect -components -model next/moved.yaml
+! stdout .
+cmp stderr unknown.txt
+env GOARCH=amd64
+
+# After the trials, the ordinary check and the component report are the same.
+exitcode 1 starchart -designs=.
+! stdout .
+cmp stderr check.txt
+exitcode 0 starchart inspect -components -json
+cmp stdout report.json
+
+-- go.mod --
+module example.com/m
+
+go 1.27.0
+-- architecture/model.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/client, example.com/m/internal/jobs, example.com/m/internal/types]}
+  - {id: lone, containers: [app], description: No dependencies., packages: [example.com/m/internal/lone]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store], depends_on: [api]}
+test_modules: []
+rules: []
+-- next/moved.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/client, example.com/m/internal/types]}
+  - {id: lone, containers: [app], description: No dependencies., packages: [example.com/m/internal/lone, example.com/m/internal/jobs]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store], depends_on: [api]}
+test_modules: []
+rules: []
+-- next/ruled.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/client, example.com/m/internal/jobs, example.com/m/internal/types]}
+  - {id: lone, containers: [app], description: No dependencies., packages: [example.com/m/internal/lone]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store], depends_on: [api]}
+test_modules: []
+rules:
+  - {id: no-store, description: No direct use of the store., scope: {layers: [core], test_files: false}, forbid_imports: [example.com/m/internal/store], fix: Use the interface.}
+-- next/granted.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/client, example.com/m/internal/jobs, example.com/m/internal/types], depends_on: [store]}
+  - {id: lone, containers: [app], description: No dependencies., packages: [example.com/m/internal/lone]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store]}
+test_modules: []
+rules: []
+-- next/support.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/client, example.com/m/internal/jobs, example.com/m/internal/types]}
+  - {id: lone, containers: [app], description: No dependencies., packages: [example.com/m/internal/lone]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store]}
+test_modules: []
+test_support: [example.com/m/internal/lone]
+rules: []
+-- next/version.yaml --
+version: 2
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/client, example.com/m/internal/jobs, example.com/m/internal/types]}
+  - {id: lone, containers: [app], description: No dependencies., packages: [example.com/m/internal/lone]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store]}
+test_modules: []
+rules: []
+-- next/unowned.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/client, example.com/m/internal/jobs, example.com/m/internal/types]}
+test_modules: []
+rules: []
+-- next/private-marker.yaml --
+version: 1
+module: private-marker
+-- internal/client/client.go --
+package client
+
+import _ "example.com/m/internal/store"
+-- internal/jobs/jobs.go --
+package jobs
+
+import _ "example.com/m/internal/store"
+-- internal/lone/lone.go --
+package lone
+-- internal/store/store.go --
+package store
+
+import _ "example.com/m/internal/types"
+-- internal/types/types.go --
+package types
+-- no-import.txt --
+starchart inspect: package import not found
+-- no-edge.txt --
+starchart inspect: component dependency not found
+-- no-component.txt --
+starchart inspect: component not in model
+-- model.txt --
+starchart inspect: check the proposed model; run starchart with -model for its findings
+-- support.txt --
+starchart inspect: proposed model is incompatible: different test_support
+-- version.txt --
+starchart inspect: proposed model is incompatible: different version
+-- unowned.txt --
+starchart inspect: proposed model is incomplete: package has no component
+-- unknown.txt --
+starchart inspect: current report is incomplete: unknown goarch
+-- remaining.txt --
+query "component-trial" version="1"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=false
+gaps []
+testSupport []
+assumption omitted "example.com/m/internal/client" "example.com/m/internal/store"
+    site "internal/client/client.go":3:10
+unevaluated ["compilation","tests","runtime behavior","symbol rules","import path rules","method rules","test files","files outside this build","component patterns without a package","owners of test support packages","design records"]
+import removed "example.com/m/internal/client" "example.com/m/internal/store"
+    site "internal/client/client.go":3:10
+support "api" "store"
+  import removed "example.com/m/internal/client" "example.com/m/internal/store"
+    site "internal/client/client.go":3:10
+cycle "api" "store"
+before found=true sites=3
+forward "api" "store"
+  import "example.com/m/internal/client" "example.com/m/internal/store"
+    site "internal/client/client.go":3:10
+  import "example.com/m/internal/jobs" "example.com/m/internal/store"
+    site "internal/jobs/jobs.go":3:10
+return "store" "api"
+  import "example.com/m/internal/store" "example.com/m/internal/types"
+    site "internal/store/store.go":3:10
+after found=true sites=2
+forward "api" "store"
+  import "example.com/m/internal/jobs" "example.com/m/internal/store"
+    site "internal/jobs/jobs.go":3:10
+return "store" "api"
+  import "example.com/m/internal/store" "example.com/m/internal/types"
+    site "internal/store/store.go":3:10
+finding removed "internal/client/client.go:3" "component-dependency" "component \"api\" imports \"example.com/m/internal/store\" of component \"store\", but the model does not list that dependency" "Use a component that \"api\" depends on, or add the dependency in a design step."
+-- remaining.json --
+{"query":"component-trial","version":"1","scope":{"module":"example.com/m","goVersion":"$GOVERSION","goos":"linux","goarch":"amd64","tags":[],"cgo":false,"tests":false},"gaps":[],"testSupport":[],"packages":{"added":[],"removed":[],"reassigned":[]},"imports":{"added":[],"removed":[{"from":"example.com/m/internal/client","to":"example.com/m/internal/store","sites":[{"file":"internal/client/client.go","line":3,"column":10}]}]},"edges":{"added":[],"removed":[]},"components":[],"assumption":{"omitted":{"from":"example.com/m/internal/client","to":"example.com/m/internal/store","sites":[{"file":"internal/client/client.go","line":3,"column":10}]},"model":null},"unevaluated":["compilation","tests","runtime behavior","symbol rules","import path rules","method rules","test files","files outside this build","component patterns without a package","owners of test support packages","design records"],"support":[{"from":"api","to":"store","added":[],"removed":[{"from":"example.com/m/internal/client","to":"example.com/m/internal/store","sites":[{"file":"internal/client/client.go","line":3,"column":10}]}]}],"cycle":{"from":"api","to":"store","before":{"found":true,"sites":3,"forwardPath":[{"from":"api","to":"store","imports":[{"from":"example.com/m/internal/client","to":"example.com/m/internal/store","sites":[{"file":"internal/client/client.go","line":3,"column":10}]},{"from":"example.com/m/internal/jobs","to":"example.com/m/internal/store","sites":[{"file":"internal/jobs/jobs.go","line":3,"column":10}]}]}],"returnPath":[{"from":"store","to":"api","imports":[{"from":"example.com/m/internal/store","to":"example.com/m/internal/types","sites":[{"file":"internal/store/store.go","line":3,"column":10}]}]}]},"after":{"found":true,"sites":2,"forwardPath":[{"from":"api","to":"store","imports":[{"from":"example.com/m/internal/jobs","to":"example.com/m/internal/store","sites":[{"file":"internal/jobs/jobs.go","line":3,"column":10}]}]}],"returnPath":[{"from":"store","to":"api","imports":[{"from":"example.com/m/internal/store","to":"example.com/m/internal/types","sites":[{"file":"internal/store/store.go","line":3,"column":10}]}]}]}},"permissions":{"added":[],"removed":[]},"restrictions":{"added":[],"removed":[]},"findings":{"added":[],"removed":[{"location":"internal/client/client.go:3","rule":"component-dependency","message":"component \"api\" imports \"example.com/m/internal/store\" of component \"store\", but the model does not list that dependency","fix":"Use a component that \"api\" depends on, or add the dependency in a design step."}]}}
+-- moved.txt --
+query "component-trial" version="1"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=false
+gaps []
+testSupport []
+assumption model "next/moved.yaml"
+unevaluated ["compilation","tests","runtime behavior","symbol rules","import path rules","method rules","test files","files outside this build","component patterns without a package","owners of test support packages","design records"]
+package reassigned "example.com/m/internal/jobs" from="api" to="lone"
+edge added "lone" "store"
+  import "example.com/m/internal/jobs" "example.com/m/internal/store"
+    site "internal/jobs/jobs.go":3:10
+returnPath found=false
+component "api" base={"incoming":1,"outgoing":1} current={"incoming":1,"outgoing":1} trend=null ownershipChanged=true incomingAdded=[] incomingRemoved=[] outgoingAdded=[] outgoingRemoved=[]
+component "lone" base={"incoming":0,"outgoing":0} current={"incoming":0,"outgoing":1} trend=null ownershipChanged=true incomingAdded=[] incomingRemoved=[] outgoingAdded=["store"] outgoingRemoved=[]
+component "store" base={"incoming":1,"outgoing":1} current={"incoming":2,"outgoing":1} trend=null ownershipChanged=true incomingAdded=["lone"] incomingRemoved=[] outgoingAdded=[] outgoingRemoved=[]
+support "api" "store"
+  import removed "example.com/m/internal/jobs" "example.com/m/internal/store"
+    site "internal/jobs/jobs.go":3:10
+cycle "api" "store"
+before found=true sites=3
+forward "api" "store"
+  import "example.com/m/internal/client" "example.com/m/internal/store"
+    site "internal/client/client.go":3:10
+  import "example.com/m/internal/jobs" "example.com/m/internal/store"
+    site "internal/jobs/jobs.go":3:10
+return "store" "api"
+  import "example.com/m/internal/store" "example.com/m/internal/types"
+    site "internal/store/store.go":3:10
+after found=true sites=2
+forward "api" "store"
+  import "example.com/m/internal/client" "example.com/m/internal/store"
+    site "internal/client/client.go":3:10
+return "store" "api"
+  import "example.com/m/internal/store" "example.com/m/internal/types"
+    site "internal/store/store.go":3:10
+finding added "internal/jobs/jobs.go:3" "component-dependency" "component \"lone\" imports \"example.com/m/internal/store\" of component \"store\", but the model does not list that dependency" "Use a component that \"lone\" depends on, or add the dependency in a design step."
+finding removed "internal/jobs/jobs.go:3" "component-dependency" "component \"api\" imports \"example.com/m/internal/store\" of component \"store\", but the model does not list that dependency" "Use a component that \"api\" depends on, or add the dependency in a design step."
