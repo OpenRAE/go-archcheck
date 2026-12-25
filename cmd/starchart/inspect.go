@@ -9,13 +9,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/autarchy-ai/starchart/internal/code"
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -report UNIT -revision REV [-bind JSON]...]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]"
 const inspectHelp = inspectUsage + "\n" +
 	"Inspect one Go build in the current module.\n" +
 	"With no query, show packages and direct imports.\n" +
@@ -28,18 +29,30 @@ const inspectHelp = inspectUsage + "\n" +
 	"  -components          Show incoming and outgoing component dependencies for the production build.\n" +
 	"  -component ID        With -components, show one component and its incoming and outgoing edges.\n" +
 	"  -base FILE           With -components, show the changes since the component report in FILE.\n" +
+	"                       With -impact, read the base snapshot from FILE.\n" +
 	"  -edge FROM:TO        With -components, show one dependency and its shortest return path.\n" +
 	"  -suggest             Show candidate layers and component owners.\n" +
 	"  -model path          With -suggest, compare the packages with a local model.\n" +
+	"                       With -snapshot, add the package owners of a local model.\n" +
+	"  -snapshot REVISION   Write a JSON snapshot with the commit ID of this checkout.\n" +
+	"  -impact              Show the owners, importers and candidate tests of affected packages.\n" +
+	"  -package PATH        With -impact, propose a change to one package in the base snapshot.\n" +
+	"  -head FILE           With -impact, read the head snapshot from FILE.\n" +
+	"  -revisions BASE:HEAD With -impact, give the commit IDs that the two snapshots must have.\n" +
+	"  -changes FILE        With -impact, read the changed file names from FILE.\n" +
 	"  -report UNIT         Write the import report of this module for starchart system.\n" +
 	"  -revision REV        With -report, give the checkout revision of this module.\n" +
 	"  -bind JSON           With -report, give the revision of one selected module. Repeat for each module.\n" +
 	"Use -components without -tests or another query. It reads architecture/model.yaml.\n" +
 	"Use only one of -component, -base and -edge.\n" +
-	"Write FILE with starchart inspect -components -json in the base checkout.\n" +
-	"FILE must be a regular file below the current directory. Use forward slashes.\n" +
+	"For -components, write FILE with starchart inspect -components -json in the base checkout.\n" +
+	"Each FILE must be a regular file below the current directory. Use forward slashes.\n" +
 	"Use only letters, digits, _, . and - in each part of the name.\n" +
 	"Set GOOS, GOARCH and CGO_ENABLED to the same values for both reports.\n" +
+	"Use -snapshot and -impact without -tests or another query. Snapshots always include tests.\n" +
+	"Write each snapshot with starchart inspect -snapshot REVISION in its checkout.\n" +
+	"Write the changed names with git diff --name-only -z --no-renames BASE HEAD.\n" +
+	"Use complete, different commit IDs. An impact report does not permit you to omit tests.\n" +
 	"Use import/path.Name or, for -symbol only, import/path.Receiver.Method.\n" +
 	"Omit the pointer star. Use -type and -interface together without -tests.\n" +
 	"Use -path alone with two package selectors after all flags.\n" +
@@ -66,6 +79,10 @@ type inspectOptions struct {
 	tests, json, path  bool
 	suggest            bool
 	model              string
+	snapshot           string
+	impact             bool
+	pkg, head, changes string
+	baseRev, headRev   string
 	components         bool
 	component, base    string
 	edgeFrom, edgeTo   string
@@ -130,18 +147,10 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 		return nil
 	})
 	flags.BoolVar(&opts.components, "components", false, "")
-	valid := func(dst *string, check func(string) bool) func(string) error {
-		return func(value string) error {
-			if !check(value) {
-				return errInspectArguments
-			}
-			*dst = value
-			return nil
-		}
-	}
-	nonempty := func(value string) bool { return value != "" }
-	flags.Func("component", "", valid(&opts.component, nonempty))
-	flags.Func("base", "", valid(&opts.base, nonempty))
+	impactFlags(flags, opts)
+	reportFlags(flags, &opts.report)
+	flags.Func("component", "", nonemptyFlag(&opts.component))
+	flags.Func("base", "", nonemptyFlag(&opts.base))
 	flags.Func("edge", "", func(value string) error {
 		from, to, _ := strings.Cut(value, ":")
 		if from == "" || to == "" {
@@ -150,27 +159,72 @@ func inspectFlags(opts *inspectOptions) *flag.FlagSet {
 		opts.edgeFrom, opts.edgeTo = from, to
 		return nil
 	})
-	flags.Func("report", "", valid(&opts.report.unit, model.ValidUnitID))
-	flags.Func("revision", "", valid(&opts.report.revision, model.ValidRevision))
+	return flags
+}
+
+// reportFlags adds the flags of the import report query.
+func reportFlags(flags *flag.FlagSet, opts *reportOptions) {
+	flags.Func("report", "", validFlag(&opts.unit, model.ValidUnitID))
+	flags.Func("revision", "", validFlag(&opts.revision, model.ValidRevision))
 	flags.Func("bind", "", func(value string) error {
-		opts.report.arguments = append(opts.report.arguments, value)
+		opts.arguments = append(opts.arguments, value)
 		return nil
 	})
-	return flags
+}
+
+// impactFlags adds the flags of the snapshot and impact queries.
+func impactFlags(flags *flag.FlagSet, opts *inspectOptions) {
+	flags.Func("snapshot", "", validFlag(&opts.snapshot, model.ValidRevision))
+	flags.BoolVar(&opts.impact, "impact", false, "")
+	flags.Func("package", "", func(value string) error {
+		if !code.InspectionSelectorPath(value) {
+			return errInspectArguments
+		}
+		opts.pkg = value
+		return nil
+	})
+	flags.Func("head", "", nonemptyFlag(&opts.head))
+	flags.Func("changes", "", nonemptyFlag(&opts.changes))
+	flags.Func("revisions", "", func(value string) error {
+		base, head, _ := strings.Cut(value, ":")
+		if !model.ValidRevision(base) || !model.ValidRevision(head) || base == head {
+			return errInspectArguments
+		}
+		opts.baseRev, opts.headRev = base, head
+		return nil
+	})
+}
+
+func nonemptyFlag(dst *string) func(string) error {
+	return validFlag(dst, func(value string) bool { return value != "" })
+}
+
+// validFlag keeps only a value that passes the check.
+func validFlag(dst *string, check func(string) bool) func(string) error {
+	return func(value string) error {
+		if !check(value) {
+			return errInspectArguments
+		}
+		*dst = value
+		return nil
+	}
 }
 
 func validateInspectQueries(opts inspectOptions) error {
 	hasSymbol, hasType, hasInterface := opts.symbol != (code.Selector{}), opts.typ != (code.Selector{}), opts.iface != (code.Selector{})
 	queries := 0
-	for _, active := range []bool{hasSymbol, hasType || hasInterface, opts.path, opts.components, opts.suggest, opts.report.unit != ""} {
+	for _, active := range []bool{hasSymbol, hasType || hasInterface, opts.path, opts.components, opts.suggest, opts.snapshot != "", opts.impact, opts.report.unit != ""} {
 		if active {
 			queries++
 		}
 	}
-	if queries > 1 || hasType != hasInterface || opts.tests && (hasType || opts.components) {
+	if queries > 1 || hasType != hasInterface || opts.tests && (hasType || opts.components || opts.snapshot != "" || opts.impact) {
 		return errInspectArguments
 	}
-	if opts.model != "" && !opts.suggest {
+	if opts.model != "" && !opts.suggest && opts.snapshot == "" {
+		return errInspectArguments
+	}
+	if !validImpactInputs(opts) {
 		return errInspectArguments
 	}
 	if err := opts.report.validate(opts.json); err != nil {
@@ -179,7 +233,18 @@ func validateInspectQueries(opts inspectOptions) error {
 	return validateComponentQueries(opts)
 }
 
+// validImpactInputs requires a base snapshot with either one package or all head inputs.
+func validImpactInputs(opts inspectOptions) bool {
+	head := []string{opts.head, opts.changes, opts.headRev}
+	given := len(slices.DeleteFunc(head, func(value string) bool { return value == "" }))
+	if !opts.impact {
+		return opts.pkg == "" && given == 0
+	}
+	return opts.base != "" && (opts.pkg != "" && given == 0 || opts.pkg == "" && given == 3)
+}
+
 // validateComponentQueries permits one filter, base report or edge, only with -components.
+// An impact query reads a base snapshot with the same flag.
 func validateComponentQueries(opts inspectOptions) error {
 	selected := 0
 	for _, value := range []string{opts.component, opts.base, opts.edgeFrom} {
@@ -187,7 +252,7 @@ func validateComponentQueries(opts inspectOptions) error {
 			selected++
 		}
 	}
-	if selected > 1 || selected == 1 && !opts.components {
+	if selected > 1 || selected == 1 && !opts.components && (!opts.impact || opts.base == "") {
 		return errInspectArguments
 	}
 	return nil
@@ -335,7 +400,11 @@ func renderInspectionPath(w io.Writer, r code.InspectionPath, jsonOutput bool) e
 	if err := inspectionLine(w, "to %s %s %s %s found=%s\n", to.Path, to.Variant, to.ForTest, to.Kind, r.Found); err != nil {
 		return err
 	}
-	for _, step := range r.Steps {
+	return renderInspectionSteps(w, r.Steps)
+}
+
+func renderInspectionSteps(w io.Writer, steps []code.InspectionStep) error {
+	for _, step := range steps {
 		to := step.To
 		if err := inspectionLine(w, "  step %s %s %s %s at %s:%s:%s\n", to.Path, to.Variant, to.ForTest, to.Kind, step.File, step.Line, step.Column); err != nil {
 			return err

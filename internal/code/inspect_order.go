@@ -40,7 +40,13 @@ func inspectionScope(mod string, tests bool, env []string) InspectionScope {
 }
 
 func finishInspection(r *Inspection) error {
-	gaps := map[string]bool{"goVersion": true, tagsSetting: true}
+	gaps := map[string]bool{}
+	if r.Scope.GoVersion == nil {
+		gaps["goVersion"] = true
+	}
+	if r.Scope.Tags == nil {
+		gaps[tagsSetting] = true
+	}
 	if r.Scope.GOOS == nil {
 		gaps["goos"] = true
 	}

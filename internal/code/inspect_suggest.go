@@ -59,20 +59,29 @@ const missingComponent = "missing-component"
 // InspectSuggest groups the packages of the active build into candidate layers
 // and components. The model is nil or validated.
 func InspectSuggest(ctx context.Context, dir string, tests bool, m *model.Model) (OwnershipInspection, error) {
-	if m != nil {
-		mod, err := modulePath(dir)
-		if err != nil || !inspectionPath(mod) {
-			return OwnershipInspection{}, ErrInspectionRoot
-		}
-		if mod != m.Module {
-			return OwnershipInspection{}, ErrComponentModule
-		}
+	if err := matchModule(dir, m); err != nil {
+		return OwnershipInspection{}, err
 	}
 	inventory, err := Inspect(ctx, dir, tests)
 	if err != nil {
 		return OwnershipInspection{}, err
 	}
 	return suggestOwners(ctx, inventory, m)
+}
+
+// matchModule rejects a model of another module before the load. The model can be nil.
+func matchModule(dir string, m *model.Model) error {
+	if m == nil {
+		return nil
+	}
+	mod, err := modulePath(dir)
+	if err != nil || !inspectionPath(mod) {
+		return ErrInspectionRoot
+	}
+	if mod != m.Module {
+		return ErrComponentModule
+	}
+	return nil
 }
 
 func suggestOwners(ctx context.Context, inventory Inspection, m *model.Model) (OwnershipInspection, error) {
@@ -111,15 +120,21 @@ func suggestOwners(ctx context.Context, inventory Inspection, m *model.Model) (O
 func ownedPackages(packages []InspectionPackage) []string {
 	var paths []string
 	for _, p := range packages {
-		switch {
-		case p.ForTest == nil:
-			paths = append(paths, p.Path)
-		case p.Variant != "recompiled":
-			paths = append(paths, *p.ForTest)
+		if p.Variant != recompiledVariant {
+			paths = append(paths, ownedPackage(p))
 		}
 	}
 	slices.Sort(paths)
 	return slices.Compact(paths)
+}
+
+// ownedPackage gives the path that decides the owner of one variant. An
+// external test belongs to the package that it tests.
+func ownedPackage(p InspectionPackage) string {
+	if p.Variant == externalVariant {
+		return *p.ForTest
+	}
+	return p.Path
 }
 
 // ownerSuggester collects the report from the sorted packages in owned.

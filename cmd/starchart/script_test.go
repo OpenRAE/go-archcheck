@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/rogpeppe/go-internal/testscript"
@@ -32,6 +33,7 @@ func TestScripts(t *testing.T) {
 		Dir: "testdata/script",
 		Cmds: map[string]func(*testscript.TestScript, bool, []string){
 			"exitcode": checkExitCode,
+			"nullist":  writeNULList,
 		},
 		Setup: func(env *testscript.Env) error {
 			env.Setenv("GOCACHE", cache)
@@ -43,6 +45,14 @@ func TestScripts(t *testing.T) {
 			return nil
 		},
 	})
+}
+
+// writeNULList converts lines to the output format of git diff -z.
+func writeNULList(ts *testscript.TestScript, neg bool, args []string) {
+	if neg || len(args) != 2 {
+		ts.Fatalf("usage: nullist lines file")
+	}
+	ts.Check(os.WriteFile(ts.MkAbs(args[1]), []byte(strings.ReplaceAll(ts.ReadFile(args[0]), "\n", "\x00")), 0o600))
 }
 
 // checkExitCode preserves the command output and checks its exact exit status.

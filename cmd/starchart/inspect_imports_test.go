@@ -73,6 +73,8 @@ func TestInspectReportUsage(t *testing.T) {
 		"json":               {"invalid arguments", reportArgs("-json")},
 		"second query":       {"invalid arguments", reportArgs("-symbol", "a/b.C")},
 		"components":         {"invalid arguments", reportArgs("-components")},
+		"snapshot":           {"invalid arguments", reportArgs("-snapshot", shopRevision)},
+		"impact":             {"invalid arguments", reportArgs("-impact", "-base", "b.json", "-package", "m/a")},
 		"operand":            {"invalid arguments", reportArgs("private-marker")},
 		"malformed binding":  {"invalid binding", reportArgs("-bind", "private-marker")},
 		"empty binding":      {"invalid binding", reportArgs("-bind=")},

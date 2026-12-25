@@ -80,10 +80,7 @@ func observeWithLoader(ctx context.Context, dir string, m *model.Model, location
 		if err := ctx.Err(); err != nil {
 			return Observations{}, err
 		}
-		selector := InspectionSelector{Path: p.Path, Variant: p.Variant}
-		if p.ForTest != nil {
-			selector.ForTest = *p.ForTest
-		}
+		selector := p.selector()
 		observed, err := observer.observe(p, selector, occurrences[selector])
 		if err != nil {
 			return Observations{}, err

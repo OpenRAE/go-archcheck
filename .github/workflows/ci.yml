@@ -24,7 +24,16 @@ jobs:
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           version: 2026.10.0
-          install: false
+      - name: Cache the Go modules, builds and hook environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/pre-commit
+            ~/.cache/uv
+          key: check-${{ runner.os }}-${{ hashFiles('mise.lock', 'go.sum', 'tools/go.sum', 'uv.lock', '.pre-commit-config.yaml') }}
+          restore-keys: check-${{ runner.os }}-
       - run: make tools
       - name: File hygiene, workflow and secret checks
         run: make hygiene
@@ -37,6 +46,9 @@ jobs:
           # checks into dev, so it compares with itself. Other pull requests compare with their base.
           BASE_REV: ${{ (github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && github.sha || github.event.pull_request.base.sha || github.sha }}
         run: make ci-check
+      - name: Race detector and mutation tests of a promotion from dev to main
+        if: github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+        run: make race mutation
       - name: Keep the coverage profile for SonarCloud
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

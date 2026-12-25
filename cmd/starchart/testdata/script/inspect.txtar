@@ -81,7 +81,7 @@ package "example.com/m/z" "z" "production" null
 -- inventory.json --
 {"version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"packages":[{"path":"example.com/m","name":"m","variant":"production","forTest":null,"files":[{"path":"p.go","imports":[{"path":"example.com/m/z","kind":"main","module":"example.com/m","replacement":"none","line":2,"column":10}]}]},{"path":"example.com/m/z","name":"z","variant":"production","forTest":null,"files":[{"path":"z/z.go","imports":[]}]}]}
 -- help.txt --
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -report UNIT -revision REV [-bind JSON]...]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
   -tests               Include separate test variants for inventory, -symbol, -path, -suggest or -report.
@@ -93,18 +93,30 @@ With no query, show packages and direct imports.
   -components          Show incoming and outgoing component dependencies for the production build.
   -component ID        With -components, show one component and its incoming and outgoing edges.
   -base FILE           With -components, show the changes since the component report in FILE.
+                       With -impact, read the base snapshot from FILE.
   -edge FROM:TO        With -components, show one dependency and its shortest return path.
   -suggest             Show candidate layers and component owners.
   -model path          With -suggest, compare the packages with a local model.
+                       With -snapshot, add the package owners of a local model.
+  -snapshot REVISION   Write a JSON snapshot with the commit ID of this checkout.
+  -impact              Show the owners, importers and candidate tests of affected packages.
+  -package PATH        With -impact, propose a change to one package in the base snapshot.
+  -head FILE           With -impact, read the head snapshot from FILE.
+  -revisions BASE:HEAD With -impact, give the commit IDs that the two snapshots must have.
+  -changes FILE        With -impact, read the changed file names from FILE.
   -report UNIT         Write the import report of this module for starchart system.
   -revision REV        With -report, give the checkout revision of this module.
   -bind JSON           With -report, give the revision of one selected module. Repeat for each module.
 Use -components without -tests or another query. It reads architecture/model.yaml.
 Use only one of -component, -base and -edge.
-Write FILE with starchart inspect -components -json in the base checkout.
-FILE must be a regular file below the current directory. Use forward slashes.
+For -components, write FILE with starchart inspect -components -json in the base checkout.
+Each FILE must be a regular file below the current directory. Use forward slashes.
 Use only letters, digits, _, . and - in each part of the name.
 Set GOOS, GOARCH and CGO_ENABLED to the same values for both reports.
+Use -snapshot and -impact without -tests or another query. Snapshots always include tests.
+Write each snapshot with starchart inspect -snapshot REVISION in its checkout.
+Write the changed names with git diff --name-only -z --no-renames BASE HEAD.
+Use complete, different commit IDs. An impact report does not permit you to omit tests.
 Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
 Omit the pointer star. Use -type and -interface together without -tests.
 Use -path alone with two package selectors after all flags.

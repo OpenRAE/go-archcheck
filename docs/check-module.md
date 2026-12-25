@@ -39,7 +39,7 @@ Run inspection to discover packages, source files and direct imports.
 
 Inspection needs no design records or GitHub token.
 Only the [component report](#measure-component-dependencies) needs an architecture model.
-[Ownership candidates](#select-package-owners) can use one.
+[Ownership candidates](#select-package-owners) and [snapshots](#trace-a-package-change) can use one.
 
 ```sh
 starchart inspect
@@ -281,6 +281,99 @@ See the [comparison reference](model.md#component-comparison) for the other mess
 
 If the command reports `unknown goVersion`, use a released Go toolchain.
 A development toolchain has no release version.
+
+### Trace a package change
+
+Use `-impact` to find the owners, importers and candidate tests of changed packages.
+The command reads snapshots. It does not run Git, load a build or start tests.
+
+Use the same Starchart version, Go toolchain, build settings, workspace and dependency selection for all snapshots.
+Write each snapshot in a clean checkout, because the command cannot compare the commit ID with the files.
+
+#### Before a change
+
+1. Write a snapshot of the current commit.
+
+   ```sh
+   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 starchart inspect -snapshot "$(git rev-parse HEAD)" -model architecture/model.yaml > base.json
+   ```
+
+   Without `-model`, the snapshot has no package owners.
+
+2. Select the package that you plan to change.
+
+   ```sh
+   starchart inspect -impact -base base.json -package example.com/m/internal/store
+   ```
+
+The `consumer` lines give packages that import the selected package directly or through other packages.
+The `test` lines give test packages with such a path.
+The `step` lines give one shortest path with its import sites.
+
+For example, this part of a report shows that `api` imports `store`, and that a test imports `api`.
+
+```text
+affected "example.com/m/internal/store" owner="store" evidence="known" reasons=["proposed"]
+consumer "example.com/m/internal/api" "production" null owner="api" evidence="possible" reason="direct-import"
+  step "example.com/m/internal/store" "production" null "main" at "internal/api/api.go":3:10
+test "example.com/m/internal/api_test" "external" "example.com/m/internal/api" owner="api" evidence="possible" reason="indirect-import"
+  step "example.com/m/internal/api" "production" null "main" at "internal/api/api_test.go":3:10
+  step "example.com/m/internal/store" "production" null "main" at "internal/api/api.go":3:10
+```
+
+#### Compare two commits
+
+1. Select the commits. For a pull request, use the merge base as `BASE`.
+
+   ```sh
+   HEAD_ID=$(git rev-parse HEAD)
+   BASE_ID=$(git merge-base origin/main "$HEAD_ID")
+   ```
+
+2. In a clean checkout of each commit, write a snapshot with the ID of that commit.
+3. Copy the files as `base.json` and `head.json` below the current directory. Do not change their format.
+4. Write the changed file names. If the module is in a subdirectory, run the command there and add `--relative`.
+
+   ```sh
+   git diff --name-only -z --no-renames "$BASE_ID" "$HEAD_ID" > changes
+   ```
+
+5. Compare the snapshots.
+
+   ```sh
+   starchart inspect -impact -base base.json -head head.json -revisions "$BASE_ID:$HEAD_ID" -changes changes
+   ```
+
+The report shows removed packages on the base side and added packages on the head side.
+A move gives both. A package with a different owner shows `reassigned` on both sides.
+
+For example, this part of the base side shows a removed package and its importer `api`, which also changed.
+
+```text
+affected "example.com/m/internal/api" owner="api" evidence="known" reasons=["changed-file"]
+  file "internal/api/api.go"
+affected "example.com/m/internal/store" owner="store" evidence="known" reasons=["changed-file","removed"]
+  file "internal/store/store.go"
+test "example.com/m/internal/api_test" "external" "example.com/m/internal/api" owner="api" evidence="possible" reason="direct-import"
+  step "example.com/m/internal/api" "production" null "main" at "internal/api/api_test.go":3:10
+```
+
+If the production files of an importer also changed, it is an affected package and not a consumer.
+Each path stops at the nearest affected package, so the test shows a path to `api` only.
+To show all importers of a removed package, use `-package` with the base snapshot.
+
+Read the `unknown` lines. They give files and owners without evidence.
+Status `0` does not mean that all items are known.
+
+Use the report to put review and tests in order.
+Do not use it to omit tests, because an import path cannot show each effect of a change.
+Keep all mandatory tests in CI.
+
+If the head does not compile, its snapshot command gives status `1` and the comparison is not possible.
+You can still use `-package` with the base snapshot. The report then has the gap `head`.
+
+If the command reports an unknown setting, set it as for [component reports](#compare-component-dependencies).
+See the [impact reference](model.md#package-impact) for the fields and the other messages.
 
 ## Set up the model
 

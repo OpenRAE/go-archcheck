@@ -8,10 +8,12 @@ import (
 )
 
 const (
-	unknownImportKind  = "unknown"
-	standardImportKind = "standard"
-	cgoImportKind      = "cgo"
-	inspectionMain     = "main"
+	unknownImportKind    = "unknown"
+	standardImportKind   = "standard"
+	cgoImportKind        = "cgo"
+	dependencyImportKind = "dependency"
+	inspectionMain       = "main"
+	noReplacement        = "none"
 )
 
 func inspectionOwner(p *packages.Package, mod string, standard map[string]string) (InspectionImport, error) {
@@ -24,11 +26,11 @@ func inspectionOwner(p *packages.Package, mod string, standard map[string]string
 			return imp, ErrInspectionIncomplete
 		}
 		imp.Module = &p.Module.Path
-		imp.Kind = "dependency"
+		imp.Kind = dependencyImportKind
 		imp.Replacement = new(inspectionReplacement(p.Module))
 		if p.Module.Path == mod {
 			imp.Kind = inspectionMain
-			imp.Replacement = new("none")
+			imp.Replacement = new(noReplacement)
 		}
 		return imp, nil
 	}
@@ -36,7 +38,7 @@ func inspectionOwner(p *packages.Package, mod string, standard map[string]string
 		physical, err := filepath.EvalSymlinks(p.Dir)
 		if err == nil && physical == dir {
 			imp.Kind = standardImportKind
-			imp.Replacement = new("none")
+			imp.Replacement = new(noReplacement)
 		}
 	}
 	return imp, nil
@@ -44,7 +46,7 @@ func inspectionOwner(p *packages.Package, mod string, standard map[string]string
 
 func inspectionReplacement(mod *packages.Module) string {
 	if mod.Replace == nil {
-		return "none"
+		return noReplacement
 	}
 	if mod.Replace.Version != "" {
 		return moduleSetting
