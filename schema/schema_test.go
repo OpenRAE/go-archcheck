@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -299,6 +300,49 @@ func TestCachedSchemaCompilationFailure(t *testing.T) {
 	}
 	if _, err := compileAt([]byte(`true`), "%"); err == nil {
 		t.Fatal("invalid resource identifier accepted")
+	}
+}
+
+// TestValidateConcurrent proves that calls that share the compiled schemas do
+// not change the result of each other. The race detector checks the shared data.
+func TestValidateConcurrent(t *testing.T) {
+	two, _ := versionTwoDocument()
+	three := validDocument()
+	three["version"] = 3
+	want := [][]Violation{nil, nil, {{Location: "/version", Message: "value must be the integer 1 or 2"}}}
+	var group sync.WaitGroup
+	for range 8 {
+		group.Go(func() {
+			for i := range 30 {
+				doc := []any{validDocument(), two, three}[i%3]
+				violations, err := Validate(doc)
+				if diff := cmp.Diff(want[i%3], violations); err != nil || diff != "" {
+					t.Errorf("Validate(%v): error = %v, violations (-want +got):\n%s", doc, err, diff)
+				}
+			}
+		})
+	}
+	group.Wait()
+}
+
+// BenchmarkValidate compares the reuse of the compiled schema with a
+// compilation for each call.
+func BenchmarkValidate(b *testing.B) {
+	for name, validate := range map[string]func(any) ([]Violation, error){
+		"reuse": Validate,
+		"compile": func(document any) ([]Violation, error) {
+			return validateCached(document, func() (*jsonschema.Schema, error) { return compile(modelSchema) })
+		},
+	} {
+		b.Run(name, func(b *testing.B) {
+			doc := validDocument()
+			b.ReportAllocs()
+			for b.Loop() {
+				if violations, err := validate(doc); err != nil || len(violations) != 0 {
+					b.Fatalf("validate() = %v, %v, want no violations", violations, err)
+				}
+			}
+		})
 	}
 }
 
