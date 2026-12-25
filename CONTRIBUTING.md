@@ -21,7 +21,11 @@ Contributions are welcome when they keep the checker generic, tested and documen
 
 ## Check a change
 
-`make ci-check` runs every check that CI runs: lint, security, tests, mutation testing, fuzzing, regression proof, the self-check, prose and the configuration checks.
+`make ci-check` runs these checks: lint, security, tests, fuzzing, regression proof, the self-check, prose and the configuration checks.
+CI runs them for each pull request.
+
+The race detector and mutation testing run in CI only for the pull request from `dev` to `main`. Their targets are `make race` and `make mutation`.
+
 `make hygiene` runs the file hygiene, workflow and secret hooks on every file.
 Run `make help` for the individual checks.
 

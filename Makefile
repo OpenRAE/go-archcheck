@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help tools hygiene lint security test mutation fuzz regression arch prose config ci-check
+.PHONY: help tools hygiene lint security test race mutation fuzz regression arch prose config ci-check
 
 MISE ?= mise
 GO = $(MISE) exec -- go
@@ -24,8 +24,9 @@ PROSE_INPUT = git ls-files -z -- '*.md' ':(glob,exclude)**/testdata/**' | xargs 
 endif
 
 help:
-	@echo 'Checks: make lint, make security, make test, make mutation, make fuzz, make regression, make arch, make prose, make config, make hygiene'
-	@echo 'All checks, as CI runs them: make ci-check'
+	@echo 'Checks: make lint, make security, make test, make race, make mutation, make fuzz, make regression, make arch, make prose, make config, make hygiene'
+	@echo 'All checks, as CI runs them for a pull request to dev: make ci-check'
+	@echo 'The pull request from dev to main also runs: make race mutation'
 
 tools:
 	$(MISE) install
@@ -72,13 +73,18 @@ security: $(GOVULNCHECK)
 		--skip-dirs tools --skip-dirs .venv --skip-dirs .cache --skip-files uv.lock .
 	$(GOVULNCHECK) ./...
 
-# The tests, with the race detector, shuffled order and at least 90% coverage for each package.
+# The tests, with shuffled order and at least 90% coverage for each package.
 test: $(COVERAGE)
 	mkdir -p .cache
-	$(GO) test -race -shuffle=on -covermode=atomic -coverprofile=.cache/coverage.out ./...
+	$(GO) test -shuffle=on -covermode=atomic -coverprofile=.cache/coverage.out ./...
 	$(COVERAGE) --config .testcoverage.yml
 
+# The tests with the race detector. CI runs them only for the pull request from dev to main.
+race:
+	$(GO) test -race -shuffle=on ./...
+
 # Mutation testing fails when the test efficacy or the mutant coverage is below 90%.
+# CI runs it only for the pull request from dev to main.
 mutation: $(GREMLINS)
 	$(MISE) exec -- $(CURDIR)/$(GREMLINS) unleash --threshold-efficacy 90 --threshold-mcover 90 --output-statuses lct
 
@@ -147,4 +153,4 @@ config:
 	$(MISE) exec -- uv run --locked --no-build coverage run --source=scripts,producers -m unittest discover -s tests
 	$(MISE) exec -- uv run --locked --no-build coverage xml -o .cache/python-coverage.xml
 
-ci-check: lint security test mutation fuzz regression arch prose config
+ci-check: lint security test fuzz regression arch prose config
