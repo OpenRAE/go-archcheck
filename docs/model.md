@@ -174,6 +174,8 @@ A record file name has the form `NNNN-slug.md`. `NNNN` has four digits.
 The slug has lowercase letters and digits in groups separated by hyphens.
 
 A record starts with YAML front matter between two `---` lines.
+Each line ends with LF or CRLF. The closing line can also be the end of the file.
+
 The `design` integer must match the number in the file name. Each record has a different design number.
 
 The `issue` integer must be positive. The `title` must contain text.

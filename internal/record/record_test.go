@@ -65,6 +65,46 @@ func TestCheckDefects(t *testing.T) {
 	}
 }
 
+func TestCheckDelimiterLines(t *testing.T) {
+	const fields = "design: 1\nissue: 3\ntitle: Start\n"
+	tests := []struct {
+		name    string
+		content string
+		valid   bool
+	}{
+		{name: "closed before the body", content: "---\n" + fields + "---\n\n# Body\n", valid: true},
+		{name: "closed at the end of the file", content: "---\n" + fields + "---", valid: true},
+		{name: "dashes in the body", content: "---\n" + fields + "---\n\n---\nextra: x\n---\n", valid: true},
+		{name: "unknown field", content: "---\n" + fields + "extra: x\n---"},
+		{name: "no closing delimiter", content: "---\n" + fields},
+		{name: "longer opening line", content: "----\n" + fields + "---\n"},
+		{name: "longer closing line", content: "---\n" + fields + "----\n"},
+		{name: "closing line with a suffix", content: "---\n" + fields + "--- # end\n"},
+		{name: "closing line with a prefix", content: "---\n" + fields + "# ---\n"},
+		{name: "longer final line", content: "---\n" + fields + "----"},
+	}
+	for _, tc := range tests {
+		for ending, content := range map[string]string{
+			"LF":   tc.content,
+			"CRLF": strings.ReplaceAll(tc.content, "\n", "\r\n"),
+		} {
+			t.Run(tc.name+"/"+ending, func(t *testing.T) {
+				fsys := fstest.MapFS{"d/0001-start.md": &fstest.MapFile{Data: []byte(content)}}
+				got, err := Check(fsys, "d", nil)
+				if err != nil {
+					t.Fatalf("Check() error = %v", err)
+				}
+				if tc.valid && len(got) != 0 {
+					t.Errorf("Check() = %v, want no findings", got)
+				}
+				if !tc.valid && !hasFinding(got, "d/0001-start.md", "no valid front matter") {
+					t.Errorf("Check() = %v, want a front matter finding", got)
+				}
+			})
+		}
+	}
+}
+
 func TestNamesMissingDirectory(t *testing.T) {
 	names, err := Names(fstest.MapFS{}, "missing")
 	if err != nil || names != nil {
