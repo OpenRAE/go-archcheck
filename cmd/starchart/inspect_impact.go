@@ -22,9 +22,9 @@ func inspectSnapshot(ctx context.Context, dir string, opts inspectOptions) ([]by
 
 // inspectImpact reads only the named reports. It loads no build and no model.
 func inspectImpact(ctx context.Context, dir string, opts inspectOptions) (code.ImpactReport, error) {
-	inputs := []inspectInput{{baseReport, opts.base}}
-	if opts.pkg == "" {
-		inputs = append(inputs, inspectInput{"head report", opts.head}, inspectInput{"changed file list", opts.changes})
+	inputs := []inspectInput{{baseReport, opts.base, code.SnapshotLimit}}
+	if opts.head != "" {
+		inputs = append(inputs, inspectInput{"head report", opts.head, code.SnapshotLimit}, inspectInput{"changed file list", opts.changes, model.ReportLimit})
 	}
 	contents, err := readInspectInputs(ctx, dir, inputs...)
 	if err != nil {
@@ -32,6 +32,9 @@ func inspectImpact(ctx context.Context, dir string, opts inspectOptions) (code.I
 	}
 	if opts.pkg != "" {
 		return code.ProposeImpact(ctx, contents[0], opts.pkg)
+	}
+	if opts.head == "" {
+		return code.ProposeDeclarationImpact(ctx, contents[0], opts.symbol)
 	}
 	return code.CompareImpact(ctx, code.ImpactInput{
 		Base: contents[0], Head: contents[1], Changes: contents[2], BaseRevision: opts.baseRev, HeadRevision: opts.headRev,
@@ -79,10 +82,27 @@ func renderImpactSide(w io.Writer, label string, s code.ImpactSide) error {
 			}
 		}
 	}
+	for _, d := range s.Declarations {
+		if err := renderImpactDeclaration(w, d); err != nil {
+			return err
+		}
+	}
 	if err := renderImpactImporters(w, "consumer", s.Consumers); err != nil {
 		return err
 	}
 	return renderImpactImporters(w, "test", s.Tests)
+}
+
+func renderImpactDeclaration(w io.Writer, d code.ImpactDeclaration) error {
+	if err := inspectionLine(w, "declaration %s %s %s %s evidence=%s reasons=%s signature=%s site=%s\n", d.Package, d.Kind, d.Receiver, d.Name, d.Evidence, d.Reasons, d.Signature, d.Site); err != nil {
+		return err
+	}
+	for _, u := range d.Uses {
+		if err := inspectionLine(w, "  use %s %s %s owner=%s evidence=%s use=%s at %s:%s:%s\n", u.Path, u.Variant, u.ForTest, u.Owner, u.Evidence, u.Use, u.File, u.Line, u.Column); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // renderImpactImporters puts a fixed label before each package variant.

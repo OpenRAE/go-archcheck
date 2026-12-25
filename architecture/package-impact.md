@@ -4,6 +4,7 @@ This design traces changed packages to their owners, importers and candidate tes
 It applies the package rules in [decision 0017](../docs/decisions/0017-change-impact.md).
 
 [Inspection](inspection.md) defines the inventory, the package identities, the common streams and the help text.
+[Declaration impact](declaration-impact.md) defines the evidence for exported declarations.
 The [model](model.yaml) gives the component boundaries.
 
 ## Command interface
@@ -12,7 +13,8 @@ The [model](model.yaml) gives the component boundaries.
 | --- | --- |
 | `starchart inspect -snapshot REVISION [-model path]` | The inventory of the current checkout with a revision label and package owners |
 | `starchart inspect -impact -base FILE -package PATH [-json]` | The importers and tests of one proposed package |
-| `starchart inspect -impact -base FILE -head FILE -revisions BASE:HEAD -changes FILE [-json]` | The importers and tests of the packages that changed between two revisions |
+| `starchart inspect -impact -base FILE -symbol SELECTOR [-json]` | The uses of one proposed declaration, and the importers and tests of its package |
+| `starchart inspect -impact -base FILE -head FILE -revisions BASE:HEAD -changes FILE [-json]` | The importers and tests of the packages, and the uses of the declarations, that changed between two revisions |
 
 `-snapshot` loads one Go build.
 It always includes test variants and accepts no `-tests` flag.
@@ -30,10 +32,10 @@ It names a package with production files or tests. The path of an external test 
 
 These conditions are usage errors with status 2 before file access:
 
-- An incorrect revision, package path or empty file name.
+- An incorrect revision, package path or [selector](semantic-evidence.md#query-selection), or an empty file name.
 - Two equal revisions in `-revisions`. Equal labels cannot show that the snapshots are swapped.
-- `-snapshot` or `-impact` with another query or with `-tests`.
-- `-impact` without `-base`, or with neither or both of `-package` and `-head`.
+- `-snapshot` or `-impact` with another query or with `-tests`. With `-impact`, `-symbol` is a selection and not a query.
+- `-impact` without `-base`, or without exactly one of `-package`, `-symbol` and `-head`.
 - Only one or two of `-head`, `-revisions` and `-changes`.
 - `-package`, `-head`, `-revisions` or `-changes` without `-impact`.
 
@@ -44,20 +46,23 @@ A complete report gives status 0, also when it contains unknown items.
 | Component | Responsibility |
 | --- | --- |
 | `command` | Reads the flags, the model and the bytes of the reports and the file list. Writes the reports and diagnostics. |
-| `code` | Captures and validates snapshots, finds affected packages and searches for importers. |
+| `code` | Captures and validates snapshots, finds affected packages and declarations, and searches for importers and uses. |
 
 - `code.InspectSnapshot(ctx, dir, revision, m)` gives the JSON text of one snapshot or an error category. The model can be nil.
 - `code.ProposeImpact(ctx, base, pkg)` accepts the base bytes and one package path.
+- `code.ProposeDeclarationImpact(ctx, base, selector)` accepts the base bytes and one parsed selector.
 - `code.CompareImpact(ctx, input)` accepts the bytes of the two snapshots and the file list, and the two expected revisions.
 
-The two impact functions receive bytes, so the code package opens no file for them.
+The three impact functions receive bytes, so the code package opens no file for them.
 The dependencies between components and layers stay the same.
 
 ## Snapshot
 
 ### Capture
 
-`InspectSnapshot` uses `Inspect` with test variants and adds the [build settings](inspection.md#build-settings).
+`InspectSnapshot` makes one typed load with test variants and adds the [build settings](inspection.md#build-settings).
+The same load gives the inventory and the [declarations with their uses](declaration-impact.md#uses).
+
 Without `-model`, the snapshot has no owners.
 With this flag, the command reads the model with the [model input rules](inspection.md#model-input) of `-suggest`.
 
@@ -70,24 +75,57 @@ A package without a component has no assignment and does not stop the capture.
 The label comes from the caller.
 The command does not run Git and cannot compare the label with the checkout.
 
-### Snapshot version 1
+### Snapshot version 2
 
 `Scope` and `Package` follow [inventory version 1](inspection.md#report-version-1).
+`Site` follows the [declaration query](semantic-evidence.md#query-reports).
 All fields are mandatory.
-Assignments are in package order.
+
+| List | Order |
+| --- | --- |
+| Assignments | Package |
+| Declarations | Package, receiver and name. A null receiver comes first. |
+| Interface uses | Name, number of parameters and number of results |
+| Uses | File and use name |
+| Sites of a use group | Line and column |
 
 ```text
-Snapshot   = {query: "snapshot", version: "1", revision: string, scope: Scope,
-              gaps: [string], model: bool, assignments: [Assignment], packages: [Package]}
-Assignment = {package: string, component: string}
+Snapshot     = {query: "snapshot", version: "2", revision: string, scope: Scope,
+                gaps: [string], model: bool, assignments: [Assignment], packages: [Package],
+                declarations: [Declaration], interfaceUses: [InterfaceUse]}
+Assignment   = {package: string, component: string}
+Declaration  = {package: string, kind: string, receiver: string?, name: string,
+                signature: string?, typeParameters: [string], parameters: [string],
+                results: [string], site: Site?, uses: [UseGroup]}
+InterfaceUse = {name: string, parameters: integer, results: integer, uses: [UseGroup]}
+UseGroup     = {file: string, use: string, sites: [[line, column]]}
 ```
 
-A snapshot above 8 MiB stops the capture, because `-impact` cannot read it.
+Version 1 had no `declarations` and no `interfaceUses`.
+The reader accepts only version 2, because a version 1 snapshot cannot show a changed declaration.
+The caller must write both snapshots with the same Starchart version.
+
+A use group has all sites with the same use name in one file.
+A use thus adds only its line and column to the snapshot.
+
+A snapshot has a limit of 32 MiB, which is the constant `code.SnapshotLimit`.
+A larger snapshot stops the capture, because `-impact` cannot read it.
+
+These sizes are from Go 1.27.5 on Linux.
+Version 1 had a limit of 8 MiB.
+
+| Module | Version 1 content | Version 2 | Uses |
+| --- | --- | --- | --- |
+| Starchart | 0.13 MB | 0.27 MB | 2,684 |
+| `golang.org/x/tools` v0.53.0 | 0.85 MB | 2.00 MB | 14,908 |
+| `google.golang.org/grpc` v1.85.0 | 1.92 MB | 5.28 MB | 55,811 |
+
+Version 2 is at most 2.8 times larger than version 1 for these modules, and the limit is four times larger.
 
 ### Read and validation
 
-The command reads each input with the [base report rules](component-comparison.md#read) for names, links and size.
-Each input has a limit of 8 MiB.
+The command reads each input with the [base report rules](component-comparison.md#read) for names and links.
+Each snapshot has a limit of 32 MiB, and the changed file list has a limit of 8 MiB.
 
 Validation uses the byte comparison of the [component base report](component-comparison.md#validation).
 
@@ -99,8 +137,15 @@ Validation uses the byte comparison of the [component base report](component-com
 6. Check that the module and the replacement of each import agree with its kind.
 7. Check that each `main` import has a target in the snapshot. No other import can name a package of the snapshot.
 8. Check that each assignment names a package in the snapshot. Without a model, the list must be empty.
-9. Calculate the order and the gaps again with the function that completes an inventory. A null list becomes an empty list.
-10. Encode the result. It must equal the input, byte for byte.
+9. Check that each declaration has a `production` package in the snapshot, a known kind and exported names.
+10. Check that only a method has a receiver, and that this receiver is a `type` declaration of the same package.
+11. Check that only a `type` has a null signature and no type lists.
+12. Check that each site has a `production` file of its package. A null site needs a file of the package that imports `C`.
+13. Check that each site of a use has a file of the snapshot and a valid position. Check that the declaration kind permits the use name.
+14. Check that each interface use group has a use, and a `method` with its name and its two counts.
+15. Check that declarations, groups and uses are in order without duplicates.
+16. Calculate the order and the gaps again with the function that completes an inventory. A null list becomes an empty list.
+17. Encode the result. It must equal the input, byte for byte.
 
 A comparison needs two complete snapshots without null scope fields and without gaps.
 The revision of each snapshot must equal the related part of `-revisions`.
@@ -143,7 +188,8 @@ A test file thus belongs to the package under test.
 | `removed` | Only the base has the package | Base |
 | `added` | Only the head has the package | Head |
 | `reassigned` | Both snapshots have a model, and the owners differ | Both, each with its own owner |
-| `proposed` | `-package` selects the package | Base |
+| `changed-declaration` | The report has a [changed declaration](declaration-impact.md#comparison-of-two-revisions) of the package on this side | Each side that has the declaration |
+| `proposed` | `-package` selects the package, or `-symbol` selects its declaration | Base |
 
 A move gives the old package on the base side and the new package on the head side.
 A package can have more than one reason.
@@ -200,7 +246,12 @@ A `recompiled` variant occurs only in the steps, because it is a copy for one te
 | `file` | null | `outside-inventory` | Neither snapshot has the listed file |
 | `file` | The side with the file | `not-in-changes` | Only one snapshot has the file, and the list does not contain it |
 | `file` | null | `not-in-changes` | Both snapshots have the file with different imports or import sites, and the list does not contain it |
+| `file` | The sides with the file | `no-supported-change` | A listed production file is in a snapshot, and no declaration in the report has a site in that file. The file does not import `C`. |
+| `file` | The side of the snapshot | `no-typed-syntax` | The file imports `C`, so the report finds no uses in it. A `-package` report never gives this item. |
 | `owner` | The side of the package | `no-component` | The model gives no component for a package in the report |
+
+For `no-supported-change`, a null side means that both snapshots have the file.
+A proposal has no changed files, so it never gives this item.
 
 A list with rename detection or with missing names thus leaves a visible `not-in-changes` item.
 A new nested module can also cause this item.
@@ -214,13 +265,14 @@ The `gaps` list also gives the limits of the complete report.
 
 | Gap | Meaning |
 | --- | --- |
-| `dynamic-use` | The report does not find uses through reflection, plugins or processes. |
+| `dynamic-use` | The report does not find uses through function values, dependencies, reflection, plugins or processes. |
 | `external-consumer` | The report does not find importers in other modules. |
 | `other-build` | The report does not find files or imports of other build settings. |
+| `unsupported-change` | The report does not show the [unsupported cases](declaration-impact.md#unsupported-cases). |
 | `head` | A proposal has no head evidence. |
 | `base-model`, `head-model` | The snapshot has no owners. |
 
-The first three gaps always occur.
+The first four gaps always occur.
 
 If the head build fails, its capture gives no snapshot and the comparison stops with status 1.
 A proposal can still use the base snapshot.
@@ -228,24 +280,32 @@ A proposal can still use the base snapshot.
 The report can prioritize review and tests.
 It does not start tests and cannot permit a smaller test run.
 
-## Impact version 1
+## Impact version 2
 
 All fields are mandatory.
 Empty lists are `[]`.
 `Step` follows [path version 2](inspection.md#path-report-version-2).
 
+Version 1 had no `declarations`.
+
 ```text
-Report   = {query: "impact", version: "1", proposal: string?, scope: Scope, gaps: [string],
-            base: Side, head: Side?, unknown: [Unknown]}
-Side     = {revision: string, model: bool, affected: [Affected],
-            consumers: [Importer], tests: [Importer]}
-Affected = {package: string, owner: string?, evidence: "known", reasons: [string], files: [string]}
-Importer = {path: string, variant: string, forTest: string?, owner: string?,
-            evidence: string, reason: string, steps: [Step]}
-Unknown  = {side: string?, kind: string, name: string, reason: string}
+Report      = {query: "impact", version: "2", proposal: string?, scope: Scope, gaps: [string],
+               base: Side, head: Side?, unknown: [Unknown]}
+Side        = {revision: string, model: bool, affected: [Affected], declarations: [Declaration],
+               consumers: [Importer], tests: [Importer]}
+Affected    = {package: string, owner: string?, evidence: "known", reasons: [string], files: [string]}
+Declaration = {package: string, kind: string, receiver: string?, name: string,
+               evidence: "known", reasons: [string], signature: string?, site: Site?, uses: [Use]}
+Use         = {path: string, variant: string, forTest: string?, owner: string?,
+               evidence: string, use: string, file: string, line: integer, column: integer}
+Importer    = {path: string, variant: string, forTest: string?, owner: string?,
+               evidence: string, reason: string, steps: [Step]}
+Unknown     = {side: string?, kind: string, name: string, reason: string}
 ```
 
-`proposal` gives the package of `-package` and is null for a comparison.
+`proposal` gives the package of `-package` or of the `-symbol` declaration. It is null for a comparison.
+`declarations` is empty for `-package`.
+
 `head` is null for a proposal.
 One `scope` applies to both sides.
 
@@ -254,17 +314,22 @@ The reason of an importer is `affected-package`, `direct-import` or `indirect-im
 `files` gives only listed files that belong to the package on that side.
 
 Affected packages are in path order, and importers are in identity order.
+Declarations keep the snapshot order.
+
+Uses are in order of package identity, file, line and column.
 Files, reasons and gaps are in name order.
-Unknown items are in order of kind, name and side.
+Unknown items are in order of kind, name, side and reason.
 
 ```text
-query "impact" version="1"
+query "impact" version="2"
 scope <module> go=<goVersion> goos=<goos> goarch=<goarch> tags=<tags> cgo=<cgo> tests=true
 gaps <gaps>
 proposal <proposal>
 base <revision> model=<model>
 affected <package> owner=<owner> evidence=<evidence> reasons=<reasons>
   file <path>
+declaration <package> <kind> <receiver> <name> evidence=<evidence> reasons=<reasons> signature=<signature> site=<site>
+  use <path> <variant> <forTest> owner=<owner> evidence=<evidence> use=<use> at <file>:<line>:<column>
 consumer <path> <variant> <forTest> owner=<owner> evidence=<evidence> reason=<reason>
   step <path> <variant> <forTest> <kind> at <file>:<line>:<column>
 test <path> <variant> <forTest> owner=<owner> evidence=<evidence> reason=<reason>
@@ -282,7 +347,7 @@ The first failure stops the command with status 1 and no report.
 Each message has the prefix `starchart inspect: ` and one line feed.
 
 A capture uses the inspection errors and the [model errors](inspection.md#model-input) of `-suggest`.
-A snapshot above the size limit gives `snapshot exceeds 8 MiB`.
+A snapshot above the size limit gives `snapshot exceeds 32 MiB`.
 
 The impact checks have the order below.
 `<side>` is `base` or `head`, and the base check comes first.
@@ -290,15 +355,18 @@ The impact checks have the order below.
 | Condition | Message |
 | --- | --- |
 | Unsafe name, absent file, link, special file or read error | `cannot read <side> report` or `cannot read changed file list` |
-| More than 8 MiB | `<side> report exceeds 8 MiB` or `changed file list exceeds 8 MiB` |
+| Snapshot above 32 MiB, or list above 8 MiB | `<side> report exceeds 32 MiB` or `changed file list exceeds 8 MiB` |
 | Text that does not decode, or a failed validation step | `<side> report is malformed; write it again with starchart inspect -snapshot REVISION` |
-| Other query name or version | `<side> report is incompatible: not snapshot report version 1` |
+| Other query name or version | `<side> report is incompatible: not snapshot report version 2` |
 | Null scope field in a comparison | `<side> report is incomplete: unknown <field>` |
 | Other gap in a comparison | `<side> report is incomplete: evidence gap` |
 | Label that differs from `-revisions` | `<side> report has a different revision` |
 | Different scope value | `head report is incompatible: different <item>` |
 | Incorrect list format | `changed file list is malformed; write it with git diff --name-only -z --no-renames` |
 | Proposed package absent from the snapshot | `package not in base report` |
+| Selected declaration absent from the snapshot or not supported | `exported function, method or type not in base report` |
+| Selector with two different matches | `ambiguous declaration` |
+| More than 250,000 uses on one side | `impact report exceeds 250000 declaration uses` |
 | More than 250,000 steps on one side | `impact report exceeds 250000 path steps` |
 
 `<field>` and `<item>` follow the order in [component comparison](component-comparison.md#failures).

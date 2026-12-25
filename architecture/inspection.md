@@ -10,6 +10,8 @@ The [component report](#component-report-version-2) uses the inventory for the m
 [Component comparison](component-comparison.md) specifies the base report and the edge query.
 [Package impact](package-impact.md) specifies snapshots and the query for changed packages.
 
+[Declaration impact](declaration-impact.md) specifies the evidence for changed declarations.
+
 ## Command interface
 
 The command package selects `inspect` before the ordinary flag check.
@@ -24,12 +26,13 @@ The ordinary command and `reserve` keep their flags and exit status.
 The help text is as follows.
 
 ```text
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -symbol selector | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
   -tests               Include separate test variants for inventory, -symbol, -path, -suggest or -report.
   -json                Write JSON. Each report has its own version.
   -symbol selector     Show a declaration and its uses in this module.
+                       With -impact, propose a change to one exported function, method or type.
   -type selector       Check the value and pointer against -interface.
   -interface selector  Select the interface for -type.
   -path                Show one shortest import path and its source sites.
@@ -42,7 +45,7 @@ With no query, show packages and direct imports.
   -model path          With -suggest, compare the packages with a local model.
                        With -snapshot, add the package owners of a local model.
   -snapshot REVISION   Write a JSON snapshot with the commit ID of this checkout.
-  -impact              Show the owners, importers and candidate tests of affected packages.
+  -impact              Show the owners, importers, candidate tests and declaration uses of a change.
   -package PATH        With -impact, propose a change to one package in the base snapshot.
   -head FILE           With -impact, read the head snapshot from FILE.
   -revisions BASE:HEAD With -impact, give the commit IDs that the two snapshots must have.
@@ -60,6 +63,7 @@ Use -snapshot and -impact without -tests or another query. Snapshots always incl
 Write each snapshot with starchart inspect -snapshot REVISION in its checkout.
 Write the changed names with git diff --name-only -z --no-renames BASE HEAD.
 Use complete, different commit IDs. An impact report does not permit you to omit tests.
+An impact report does not compare function bodies or type definitions, and it does not show compatibility.
 Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
 Omit the pointer star. Use -type and -interface together without -tests.
 Use -path alone with two package selectors after all flags.

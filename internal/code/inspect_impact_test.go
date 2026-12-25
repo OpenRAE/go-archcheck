@@ -43,7 +43,8 @@ func impactTest(name string, imports ...string) InspectionPackage {
 func impactSnapshot(t *testing.T, revision string, owners map[string]string, packages ...InspectionPackage) revisionSnapshot {
 	t.Helper()
 	s := revisionSnapshot{
-		Query: "snapshot", Version: "1", Revision: revision, Model: owners != nil, Assignments: []ComponentAssignment{},
+		Query: "snapshot", Version: "2", Revision: revision, Model: owners != nil, Assignments: []ComponentAssignment{},
+		Declarations: []SnapshotDeclaration{}, InterfaceUses: []SnapshotInterfaceUse{},
 		Scope: InspectionScope{Module: "example.com/m", GoVersion: new("go1.27.5"), GOOS: new("linux"), GOARCH: new("amd64"), Tags: []string{"a"}, Cgo: new(false), Tests: true},
 	}
 	inventory := Inspection{Scope: s.Scope, Gaps: []string{}, Packages: append([]InspectionPackage{}, packages...)}
@@ -134,11 +135,12 @@ func TestImpactSelectsRevisionSide(t *testing.T) {
 	r := compareImpact(t, base, head, "app/app.go", "new/new.go", "old/old.go")
 	checkRows(t, "base", affectedRows(r.Base), "app ui known changed-file [app/app.go]", "old lib known changed-file,removed [old/old.go]")
 	checkRows(t, "head", affectedRows(*r.Head), "app ui known changed-file [app/app.go]", "new lib known added,changed-file [new/new.go]")
-	checkRows(t, "unknown", unknownRows(r))
-	if r.Query != "impact" || r.Version != "1" || r.Proposal != nil || r.Base.Revision != baseRevision || r.Head.Revision != headRevision || !r.Base.Model || !r.Head.Model {
+	checkRows(t, "unknown", unknownRows(r),
+		"- file app/app.go no-supported-change", "head file new/new.go no-supported-change", "base file old/old.go no-supported-change")
+	if r.Query != "impact" || r.Version != "2" || r.Proposal != nil || r.Base.Revision != baseRevision || r.Head.Revision != headRevision || !r.Base.Model || !r.Head.Model {
 		t.Errorf("identity = %+v", r)
 	}
-	if diff := cmp.Diff([]string{"dynamic-use", "external-consumer", "other-build"}, r.Gaps); diff != "" {
+	if diff := cmp.Diff([]string{"dynamic-use", "external-consumer", "other-build", "unsupported-change"}, r.Gaps); diff != "" {
 		t.Error(diff)
 	}
 	if diff := cmp.Diff(head.Scope, r.Scope); diff != "" {
@@ -184,7 +186,7 @@ func TestImpactShortestImporterPaths(t *testing.T) {
 	if r.Head != nil || r.Proposal == nil || *r.Proposal != testModule+"lib" {
 		t.Errorf("proposal = %+v", r)
 	}
-	if diff := cmp.Diff([]string{"base-model", "dynamic-use", "external-consumer", "head", "other-build"}, r.Gaps); diff != "" {
+	if diff := cmp.Diff([]string{"base-model", "dynamic-use", "external-consumer", "head", "other-build", "unsupported-change"}, r.Gaps); diff != "" {
 		t.Error(diff)
 	}
 }
@@ -251,14 +253,15 @@ func TestImpactMove(t *testing.T) {
 	r := compareImpact(t, base, head, "old/old.go", "new/new.go", "app/app.go")
 	checkRows(t, "base", affectedRows(r.Base), "app - known changed-file [app/app.go]", "old - known changed-file,removed [old/old.go]")
 	checkRows(t, "head", affectedRows(*r.Head), "app - known changed-file [app/app.go]", "new - known added,changed-file [new/new.go]")
-	checkRows(t, "unknown", unknownRows(r))
+	checkRows(t, "unknown", unknownRows(r),
+		"- file app/app.go no-supported-change", "head file new/new.go no-supported-change", "base file old/old.go no-supported-change")
 }
 
 func TestImpactListWithoutOldName(t *testing.T) {
 	base := impactSnapshot(t, baseRevision, nil, impactPackage("old"))
 	head := impactSnapshot(t, headRevision, nil, impactPackage("new"))
-	checkRows(t, "old name", unknownRows(compareImpact(t, base, head, "new/new.go")), "base file old/old.go not-in-changes")
-	checkRows(t, "new name", unknownRows(compareImpact(t, base, head, "old/old.go")), "head file new/new.go not-in-changes")
+	checkRows(t, "old name", unknownRows(compareImpact(t, base, head, "new/new.go")), "head file new/new.go no-supported-change", "base file old/old.go not-in-changes")
+	checkRows(t, "new name", unknownRows(compareImpact(t, base, head, "old/old.go")), "head file new/new.go not-in-changes", "base file old/old.go no-supported-change")
 }
 
 func TestImpactListWithChangedImports(t *testing.T) {
@@ -272,7 +275,7 @@ func TestImpactListWithChangedImports(t *testing.T) {
 	} {
 		head := impactSnapshot(t, headRevision, nil, app, impactPackage("a"), impactPackage("b"))
 		checkRows(t, name, unknownRows(compareImpact(t, base, head)), "- file app/app.go not-in-changes")
-		checkRows(t, name+" listed", unknownRows(compareImpact(t, base, head, "app/app.go")))
+		checkRows(t, name+" listed", unknownRows(compareImpact(t, base, head, "app/app.go")), "- file app/app.go no-supported-change")
 	}
 }
 
@@ -284,9 +287,25 @@ func TestImpactUnknowns(t *testing.T) {
 	head := impactSnapshot(t, headRevision, map[string]string{"lib": "core"}, packages()...)
 	r := compareImpact(t, base, head, "README.md", "lib/lib_windows.go", "lib/lib.go", "README.md")
 	checkRows(t, "unknown", unknownRows(r),
-		"- file README.md outside-inventory", "- file lib/lib_windows.go outside-inventory",
+		"- file README.md outside-inventory", "- file lib/lib.go no-supported-change", "- file lib/lib_windows.go outside-inventory",
 		"base owner "+testModule+"app no-component", "head owner "+testModule+"app no-component")
 	checkRows(t, "affected", affectedRows(r.Base), "lib core known changed-file [lib/lib.go]")
+}
+
+// TestImpactUnknownOrder needs many items, because a short list can keep its order by accident.
+func TestImpactUnknownOrder(t *testing.T) {
+	packages, want := []InspectionPackage{}, []string{}
+	for i := range 20 {
+		p := impactPackage(fmt.Sprintf("p%02d", i))
+		p.Files[0].Imports = []InspectionImport{{Path: "C", Kind: cgoImportKind, Replacement: new("none"), Line: new(3), Column: new(8)}}
+		packages = append(packages, p)
+		want = append(want, "base file "+*p.Files[0].Path+" no-typed-syntax", "base file "+*p.Files[0].Path+" not-in-changes")
+	}
+	base, head := impactSnapshot(t, baseRevision, nil, packages...), impactSnapshot(t, headRevision, nil)
+	base.Scope.Cgo, head.Scope.Cgo = new(true), new(true)
+	for range 10 {
+		checkRows(t, "unknown", unknownRows(compareImpact(t, base, head)), want...)
+	}
 }
 
 func TestImpactNonUTF8Name(t *testing.T) {

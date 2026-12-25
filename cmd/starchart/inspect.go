@@ -16,13 +16,14 @@ import (
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
-const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]"
+const inspectUsage = "usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -symbol selector | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]"
 const inspectHelp = inspectUsage + "\n" +
 	"Inspect one Go build in the current module.\n" +
 	"With no query, show packages and direct imports.\n" +
 	"  -tests               Include separate test variants for inventory, -symbol, -path, -suggest or -report.\n" +
 	"  -json                Write JSON. Each report has its own version.\n" +
 	"  -symbol selector     Show a declaration and its uses in this module.\n" +
+	"                       With -impact, propose a change to one exported function, method or type.\n" +
 	"  -type selector       Check the value and pointer against -interface.\n" +
 	"  -interface selector  Select the interface for -type.\n" +
 	"  -path                Show one shortest import path and its source sites.\n" +
@@ -35,7 +36,7 @@ const inspectHelp = inspectUsage + "\n" +
 	"  -model path          With -suggest, compare the packages with a local model.\n" +
 	"                       With -snapshot, add the package owners of a local model.\n" +
 	"  -snapshot REVISION   Write a JSON snapshot with the commit ID of this checkout.\n" +
-	"  -impact              Show the owners, importers and candidate tests of affected packages.\n" +
+	"  -impact              Show the owners, importers, candidate tests and declaration uses of a change.\n" +
 	"  -package PATH        With -impact, propose a change to one package in the base snapshot.\n" +
 	"  -head FILE           With -impact, read the head snapshot from FILE.\n" +
 	"  -revisions BASE:HEAD With -impact, give the commit IDs that the two snapshots must have.\n" +
@@ -53,6 +54,7 @@ const inspectHelp = inspectUsage + "\n" +
 	"Write each snapshot with starchart inspect -snapshot REVISION in its checkout.\n" +
 	"Write the changed names with git diff --name-only -z --no-renames BASE HEAD.\n" +
 	"Use complete, different commit IDs. An impact report does not permit you to omit tests.\n" +
+	"An impact report does not compare function bodies or type definitions, and it does not show compatibility.\n" +
 	"Use import/path.Name or, for -symbol only, import/path.Receiver.Method.\n" +
 	"Omit the pointer star. Use -type and -interface together without -tests.\n" +
 	"Use -path alone with two package selectors after all flags.\n" +
@@ -213,7 +215,8 @@ func validFlag(dst *string, check func(string) bool) func(string) error {
 func validateInspectQueries(opts inspectOptions) error {
 	hasSymbol, hasType, hasInterface := opts.symbol != (code.Selector{}), opts.typ != (code.Selector{}), opts.iface != (code.Selector{})
 	queries := 0
-	for _, active := range []bool{hasSymbol, hasType || hasInterface, opts.path, opts.components, opts.suggest, opts.snapshot != "", opts.impact, opts.report.unit != ""} {
+	// With -impact, -symbol selects a declaration in the snapshot.
+	for _, active := range []bool{hasSymbol && !opts.impact, hasType || hasInterface, opts.path, opts.components, opts.suggest, opts.snapshot != "", opts.impact, opts.report.unit != ""} {
 		if active {
 			queries++
 		}
@@ -233,14 +236,20 @@ func validateInspectQueries(opts inspectOptions) error {
 	return validateComponentQueries(opts)
 }
 
-// validImpactInputs requires a base snapshot with either one package or all head inputs.
+// validImpactInputs requires a base snapshot with one package, one declaration or all head inputs.
 func validImpactInputs(opts inspectOptions) bool {
 	head := []string{opts.head, opts.changes, opts.headRev}
 	given := len(slices.DeleteFunc(head, func(value string) bool { return value == "" }))
 	if !opts.impact {
 		return opts.pkg == "" && given == 0
 	}
-	return opts.base != "" && (opts.pkg != "" && given == 0 || opts.pkg == "" && given == 3)
+	proposals := 0
+	for _, selected := range []bool{opts.pkg != "", opts.symbol != (code.Selector{})} {
+		if selected {
+			proposals++
+		}
+	}
+	return opts.base != "" && (proposals == 1 && given == 0 || proposals == 0 && given == 3)
 }
 
 // validateComponentQueries permits one filter, base report or edge, only with -components.

@@ -15,6 +15,9 @@ The last value of each flag applies.
 | `-symbol selector` | One declaration with a result for each matching variant. The caller can set `-tests`. |
 | `-type selector -interface selector` | One comparison. The caller must omit `-symbol` and must not set `-tests` to true. |
 
+With `-impact`, `-symbol` selects a declaration in a snapshot and starts no load.
+[Declaration impact](declaration-impact.md) defines this selection.
+
 The command also supports the separate [import path query](inspection.md#command-interface).
 It rejects `-path` with `-symbol`, `-type` or `-interface` before the load.
 Without `-path`, no operands are valid.

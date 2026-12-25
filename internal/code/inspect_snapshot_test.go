@@ -135,8 +135,8 @@ func TestSnapshotLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	extra := model.ReportLimit - len(small) + 1
-	if data, err := size(extra); err != nil || len(data) != model.ReportLimit {
+	extra := SnapshotLimit - len(small) + 1
+	if data, err := size(extra); err != nil || len(data) != SnapshotLimit {
 		t.Errorf("at the limit = %d bytes, %v", len(data), err)
 	}
 	if data, err := size(extra + 1); !errors.Is(err, errSnapshotLimit) || data != nil {
@@ -196,9 +196,9 @@ func TestSnapshotAccepts(t *testing.T) {
 }
 
 func TestSnapshotVersion(t *testing.T) {
-	want := ComparisonError("base report is incompatible: not snapshot report version 1")
+	want := ComparisonError("base report is incompatible: not snapshot report version 2")
 	for name, change := range map[string]func(*revisionSnapshot){
-		"query": func(s *revisionSnapshot) { s.Query = "suggest" }, "version": func(s *revisionSnapshot) { s.Version = "2" },
+		"query": func(s *revisionSnapshot) { s.Query = "suggest" }, "version": func(s *revisionSnapshot) { s.Version = "1" },
 	} {
 		s := sampleSnapshot(t)
 		change(&s)
@@ -319,11 +319,18 @@ func TestSnapshotRejectsChangedReport(t *testing.T) {
 }
 
 func FuzzParseSnapshot(f *testing.F) {
-	valid := `{"query":"snapshot","version":"1","revision":"` + baseRevision + `","scope":{"module":"m","goVersion":null,"goos":null,"goarch":null,"tags":null,"cgo":null,"tests":true},"gaps":["cgo","goVersion","goarch","goos","tags"],"model":false,"assignments":[],"packages":[{"path":"m","name":"m","variant":"production","forTest":null,"files":[{"path":"m.go","imports":[]}]}]}` + "\n"
+	valid := `{"query":"snapshot","version":"2","revision":"` + baseRevision + `","scope":{"module":"m","goVersion":null,"goos":null,"goarch":null,"tags":null,"cgo":null,"tests":true},"gaps":["cgo","goVersion","goarch","goos","tags"],"model":false,"assignments":[],"packages":[{"path":"m","name":"m","variant":"production","forTest":null,"files":[{"path":"m.go","imports":[]}]}],"declarations":[],"interfaceUses":[]}` + "\n"
 	if _, err := parseSnapshot(baseSide, []byte(valid)); err != nil {
 		f.Fatal(err)
 	}
-	for _, seed := range []string{valid, "", "null", "{}", strings.Replace(valid, `"m.go"`, "null", 1), strings.Replace(valid, `[{"path":"m.go","imports":[]}]`, "null", 1)} {
+	declarations := strings.Replace(valid, `"declarations":[],"interfaceUses":[]`, `"declarations":[`+
+		`{"package":"m","kind":"type","receiver":null,"name":"T","signature":null,"typeParameters":[],"parameters":[],"results":[],"site":{"file":"m.go","line":3,"column":6},"uses":[]},`+
+		`{"package":"m","kind":"method","receiver":"T","name":"M","signature":"func()","typeParameters":[],"parameters":[],"results":[],"site":{"file":"m.go","line":5,"column":10},"uses":[{"file":"m.go","use":"call","sites":[[7,3]]}]}],`+
+		`"interfaceUses":[{"name":"M","parameters":0,"results":0,"uses":[{"file":"m.go","use":"dynamic-call","sites":[[9,3]]}]}]`, 1)
+	if _, err := parseSnapshot(baseSide, []byte(declarations)); err != nil {
+		f.Fatal(err)
+	}
+	for _, seed := range []string{valid, declarations, "", "null", "{}", strings.Replace(valid, `"m.go"`, "null", 1), strings.Replace(valid, `[{"path":"m.go","imports":[]}]`, "null", 1)} {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -338,10 +345,23 @@ func FuzzParseSnapshot(f *testing.F) {
 		if err := json.Unmarshal(data, &decoded); err != nil || string(encodeReport(t, s)) != string(data) {
 			t.Fatalf("accepted text that is not canonical: %q", data)
 		}
-		for _, p := range s.Packages {
-			if _, err := ProposeImpact(t.Context(), data, ownedPackage(p)); err != nil {
-				t.Fatalf("valid snapshot: %v", err)
-			}
-		}
+		proposeAll(t, data, s)
 	})
+}
+
+// proposeAll selects each package and declaration of a valid snapshot.
+func proposeAll(t *testing.T, data []byte, s revisionSnapshot) {
+	t.Helper()
+	for _, p := range s.Packages {
+		if _, err := ProposeImpact(t.Context(), data, ownedPackage(p)); err != nil {
+			t.Fatalf("valid snapshot: %v", err)
+		}
+	}
+	for _, d := range s.Declarations {
+		key := d.key()
+		selector := Selector{candidates: [2]selectorCandidate{{key.pkg, key.receiver, key.name}}}
+		if _, err := ProposeDeclarationImpact(t.Context(), data, selector); err != nil {
+			t.Fatalf("valid declaration: %v", err)
+		}
+	}
 }
