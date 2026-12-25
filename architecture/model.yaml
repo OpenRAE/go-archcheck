@@ -150,7 +150,7 @@ rules:
       Root contexts, process exit and process arguments belong to the main
       package only.
     scope:
-      layers: [code, record, model, finding]
+      layers: [code, record, model, schema, finding]
       test_files: false
     forbid_symbols: [context.Background, context.TODO, os.Exit, os.Args]
     fix: Take the context or the arguments as a parameter from the main package.
@@ -160,7 +160,7 @@ rules:
       The checker starts no processes itself. The packages loader runs the go
       command.
     scope:
-      layers: [command, code, record, model, finding]
+      layers: [command, code, record, model, schema, finding]
       test_files: true
     forbid_imports: [os/exec]
     forbid_symbols: [os.StartProcess]

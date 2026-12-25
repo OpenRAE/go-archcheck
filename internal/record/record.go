@@ -22,6 +22,11 @@ import (
 // a slug of lowercase words joined by hyphens, and the .md extension.
 var namePattern = regexp.MustCompile(`^([0-9]{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$`)
 
+// frontMatterPattern matches the front matter at the start of a design record:
+// a block between two "---" lines. Each line ends with LF or CRLF, and the
+// closing line can also end the file.
+var frontMatterPattern = regexp.MustCompile(`(?s)\A---\r?\n(.*?)\r?\n---(?:\r?\n|\z)`)
+
 // frontMatter is the metadata block at the start of a design record.
 type frontMatter struct {
 	Design int    `yaml:"design"`
@@ -110,16 +115,12 @@ func Names(fsys fs.FS, dir string) ([]string, error) {
 
 // parseFrontMatter decodes the front matter at the start of content.
 func parseFrontMatter(content []byte) (frontMatter, bool) {
-	rest, ok := bytes.CutPrefix(content, []byte("---\n"))
-	if !ok {
-		return frontMatter{}, false
-	}
-	block, _, ok := bytes.Cut(rest, []byte("\n---\n"))
-	if !ok {
+	match := frontMatterPattern.FindSubmatch(content)
+	if match == nil {
 		return frontMatter{}, false
 	}
 	var meta frontMatter
-	if err := model.DecodeYAML(block, &meta); err != nil {
+	if err := model.DecodeYAML(match[1], &meta); err != nil {
 		return frontMatter{}, false
 	}
 	return meta, true
