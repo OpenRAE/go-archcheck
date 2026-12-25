@@ -171,7 +171,7 @@ func (c *componentMeasurement) addPackage(p InspectionPackage) error {
 
 func (c *componentMeasurement) addImport(from string, file *string, imp InspectionImport) error {
 	switch imp.Kind {
-	case standardImportKind, "dependency", cgoImportKind:
+	case standardImportKind, dependencyImportKind, cgoImportKind:
 		return nil
 	case inspectionMain:
 	default:

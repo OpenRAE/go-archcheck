@@ -8,20 +8,21 @@ The [model](model.yaml) gives the component boundaries.
 
 The [component report](#component-report-version-2) uses the inventory for the measurements in [decision 0013](../docs/decisions/0013-structural-metrics.md).
 [Component comparison](component-comparison.md) specifies the base report and the edge query.
+[Package impact](package-impact.md) specifies snapshots and the query for changed packages.
 
 ## Command interface
 
 The command package selects `inspect` before the ordinary flag check.
 It uses the current directory as the module root.
 
-Only `-components` and `-suggest -model path` read an architecture model.
-No query reads a design record, reservation or revision.
+Only `-components`, `-suggest -model path` and `-snapshot REVISION -model path` read an architecture model.
+No query reads a design record, a reservation or the Git repository.
 The ordinary command and `reserve` keep their flags and exit status.
 
 The help text is as follows.
 
 ```text
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path]]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE)]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
   -tests               Include separate test variants for inventory, -symbol, -path or -suggest.
@@ -33,15 +34,27 @@ With no query, show packages and direct imports.
   -components          Show incoming and outgoing component dependencies for the production build.
   -component ID        With -components, show one component and its incoming and outgoing edges.
   -base FILE           With -components, show the changes since the component report in FILE.
+                       With -impact, read the base snapshot from FILE.
   -edge FROM:TO        With -components, show one dependency and its shortest return path.
   -suggest             Show candidate layers and component owners.
   -model path          With -suggest, compare the packages with a local model.
+                       With -snapshot, add the package owners of a local model.
+  -snapshot REVISION   Write a JSON snapshot with the commit ID of this checkout.
+  -impact              Show the owners, importers and candidate tests of affected packages.
+  -package PATH        With -impact, propose a change to one package in the base snapshot.
+  -head FILE           With -impact, read the head snapshot from FILE.
+  -revisions BASE:HEAD With -impact, give the commit IDs that the two snapshots must have.
+  -changes FILE        With -impact, read the changed file names from FILE.
 Use -components without -tests or another query. It reads architecture/model.yaml.
 Use only one of -component, -base and -edge.
-Write FILE with starchart inspect -components -json in the base checkout.
-FILE must be a regular file below the current directory. Use forward slashes.
+For -components, write FILE with starchart inspect -components -json in the base checkout.
+Each FILE must be a regular file below the current directory. Use forward slashes.
 Use only letters, digits, _, . and - in each part of the name.
 Set GOOS, GOARCH and CGO_ENABLED to the same values for both reports.
+Use -snapshot and -impact without -tests or another query. Snapshots always include tests.
+Write each snapshot with starchart inspect -snapshot REVISION in its checkout.
+Write the changed names with git diff --name-only -z --no-renames BASE HEAD.
+Use complete, different commit IDs. An impact report does not permit you to omit tests.
 Use import/path.Name or, for -symbol only, import/path.Receiver.Method.
 Omit the pointer star. Use -type and -interface together without -tests.
 Use -path alone with two package selectors after all flags.
@@ -58,7 +71,7 @@ A gap identifies a limit of the evidence.
 
 General help prints the same first line before the flag list.
 Ordinary error messages stay the same.
-A separate Go `flag.FlagSet` uses `ContinueOnError`, five Boolean flags and seven string flags.
+A separate Go `flag.FlagSet` uses `ContinueOnError`, six Boolean flags and twelve string flags.
 
 All Boolean flags start at false.
 Go flag syntax permits any flag order, one or two hyphens, repeated flags and explicit Boolean values with `=`.
@@ -72,7 +85,7 @@ A true `-suggest` selects ownership candidates.
 The command accepts `-suggest` with `-tests`, `-json` and an optional `-model path` or `-model=path`.
 It rejects operands and combinations with an active `-path`, `-components`, `-symbol`, `-type` or `-interface`.
 
-An explicit model requires a final true value for `-suggest`.
+An explicit model requires a final true value for `-suggest`, or `-snapshot`.
 Each model argument must be a nonempty relative path with forward slashes.
 Each segment must match `^[A-Za-z0-9_.-]+$` and must differ from `.` and `..`.
 
@@ -197,9 +210,9 @@ The public package API does not give all these settings.
 
 | Field | Evidence |
 | --- | --- |
-| `goVersion` | Unknown: the module language version and the Starchart runtime cannot identify the selected Go toolchain. The [component report](#build-settings) reads more evidence. |
+| `goVersion` | Unknown: the module language version and the Starchart runtime cannot identify the selected Go toolchain. [Component reports and snapshots](#build-settings) read more evidence. |
 | `goos`, `goarch` | Each explicit target setting from known Go target names in the Go driver environment after a successful load |
-| `tags` | Unknown: the driver does not give the effective tag list. The [component report](#build-settings) reads more evidence. |
+| `tags` | Unknown: the driver does not give the effective tag list. [Component reports and snapshots](#build-settings) read more evidence. |
 | `cgo` | False for explicit `CGO_ENABLED=0`, true for explicit `CGO_ENABLED=1` or a selected source import of `C` |
 | `tests` | The Boolean value from the command |
 
@@ -219,7 +232,7 @@ This query always uses the Go driver, because another driver cannot answer for t
 The loader makes this query only when the first two sources have no value.
 If the query fails, the load stops.
 
-Only the component queries use these flags for a scope setting.
+Only the component queries and snapshots use these flags for a scope setting.
 
 Host defaults cannot prove the target.
 The caller controls the revision and the stability of the workspace during inspection.
@@ -765,7 +778,7 @@ No component matrix or second build is necessary.
 ### Build settings
 
 [Comparison](component-comparison.md#compatibility) needs the Go toolchain and the build tags.
-The component queries read these two settings after a successful load.
+The component queries and [snapshots](package-impact.md#capture) read these two settings after a successful load.
 The other queries keep their scope and gaps.
 
 | Field | Evidence |

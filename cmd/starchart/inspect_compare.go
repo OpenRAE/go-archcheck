@@ -10,28 +10,34 @@ import (
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
-const (
-	errBaseRead  code.ComparisonError = "cannot read base report"
-	errBaseLimit code.ComparisonError = "base report exceeds 8 MiB"
-)
+// baseReport names the input of -base in messages.
+const baseReport = "base report"
 
-// readComponentBase opens only the named regular file below the module root.
-func readComponentBase(ctx context.Context, dir, name string) ([]byte, error) {
+// inspectInput is a caller's file with its fixed name in messages.
+type inspectInput struct{ label, name string }
+
+// readInspectInputs opens only the named regular files below the module root.
+func readInspectInputs(ctx context.Context, dir string, inputs ...inspectInput) ([][]byte, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, errBaseRead
+		return nil, code.ComparisonError("cannot read " + inputs[0].label)
 	}
 	defer func() { _ = root.Close() }()
-	data, err := (&systemReader{root: root}).read(ctx, name, model.ReportLimit)
-	switch {
-	case ctx.Err() != nil:
-		return nil, ctx.Err()
-	case inputRule(err, "") == model.RuleResourceLimit:
-		return nil, errBaseLimit
-	case err != nil:
-		return nil, errBaseRead
+	reader := systemReader{root: root}
+	contents := make([][]byte, 0, len(inputs))
+	for _, input := range inputs {
+		data, err := reader.read(ctx, input.name, model.ReportLimit)
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case inputRule(err, "") == model.RuleResourceLimit:
+			return nil, code.ComparisonError(input.label + " exceeds 8 MiB")
+		case err != nil:
+			return nil, code.ComparisonError("cannot read " + input.label)
+		}
+		contents = append(contents, data)
 	}
-	return data, nil
+	return contents, nil
 }
 
 func renderComparison(w io.Writer, r code.ComponentComparison, jsonOutput bool) error {

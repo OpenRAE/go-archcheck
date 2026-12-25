@@ -17,6 +17,14 @@ func inspectionRenderer(ctx context.Context, dir string, opts inspectOptions) (f
 		r, err := inspectOwners(ctx, dir, opts)
 		return func(w io.Writer) error { return renderOwnershipInspection(w, r, opts.json) }, err
 	}
+	if opts.snapshot != "" {
+		data, err := inspectSnapshot(ctx, dir, opts)
+		return func(w io.Writer) error { return inspectMessage(w, string(data)) }, err
+	}
+	if opts.impact {
+		r, err := inspectImpact(ctx, dir, opts)
+		return func(w io.Writer) error { return renderImpact(w, r, opts.json) }, err
+	}
 	if opts.symbol != (code.Selector{}) {
 		r, err := code.InspectSymbol(ctx, dir, opts.tests, opts.symbol)
 		return func(w io.Writer) error { return renderSymbolInspection(w, r, opts.json) }, err

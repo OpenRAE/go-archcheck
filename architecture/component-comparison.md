@@ -14,7 +14,9 @@ The [model](model.yaml) gives the component boundaries.
 | `starchart inspect -components -edge api:store` | The dependency of `api` on `store`, with its return path |
 
 Both commands accept `-json`.
-`-base` and `-edge` need `-components`.
+`-edge` needs `-components`.
+`-base` needs `-components`, or `-impact` for a [package snapshot](package-impact.md).
+
 The command rejects each of them with the other and with `-component`.
 
 A comparison already explains each new edge and shows all components.
