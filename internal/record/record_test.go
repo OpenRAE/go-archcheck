@@ -65,6 +65,37 @@ func TestCheckDefects(t *testing.T) {
 	}
 }
 
+func TestCheckDelimiterLines(t *testing.T) {
+	const fields = "design: 1\nissue: 3\ntitle: Start\n"
+	invalid := []string{"the record has no valid front matter"}
+	tests := []struct {
+		name    string
+		content string
+		want    []string
+	}{
+		{name: "dashes in the body", content: "---\n" + fields + "---\n\n---\nextra: x\n---\n"},
+		{name: "unknown field", content: "---\n" + fields + "extra: x\n---", want: invalid},
+		{name: "no closing delimiter", content: "---\n" + fields, want: invalid},
+		{name: "longer opening line", content: "----\n" + fields + "---\n", want: invalid},
+		{name: "longer closing line", content: "---\n" + fields + "----\n", want: invalid},
+		{name: "closing line with a suffix", content: "---\n" + fields + "--- # end\n", want: invalid},
+		{name: "closing line with a prefix", content: "---\n" + fields + "# ---\n", want: invalid},
+		{name: "longer final line", content: "---\n" + fields + "----", want: invalid},
+	}
+	for _, tc := range tests {
+		for ending, content := range map[string]string{
+			"LF":   tc.content,
+			"CRLF": strings.ReplaceAll(tc.content, "\n", "\r\n"),
+		} {
+			t.Run(tc.name+"/"+ending, func(t *testing.T) {
+				if diff := cmp.Diff(tc.want, checkContent(t, content)); diff != "" {
+					t.Errorf("Check() messages mismatch (-want +got):\n%s", diff)
+				}
+			})
+		}
+	}
+}
+
 func TestNamesMissingDirectory(t *testing.T) {
 	names, err := Names(fstest.MapFS{}, "missing")
 	if err != nil || names != nil {
