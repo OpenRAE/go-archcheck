@@ -222,6 +222,36 @@ func TestSystemPython(t *testing.T) {
 	t.Fatal(got)
 }
 
+func TestSystemCollapsedPython(t *testing.T) {
+	for _, tc := range []struct{ name, target, pkg, revision, rule string }{
+		{"different unit", "team.stock", "team.stock", "", "insufficient-detail"},
+		{"different unit submodule", "team.stock.api", "team.stock", "", "insufficient-detail"},
+		{"parent of a unit", "team", "team", "", "insufficient-detail"},
+		{"outside all units", "xml", "xml", "", ""},
+		{"same unit", "team.shop", "team.shop", "", ""},
+		{"same unit stale", "team.shop", "team.shop", strings.Repeat("c", 40), "revision-mismatch"},
+		{"wrong package", "xml.etree", "json", "", "unresolved-provider"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, r, e, _ := systemInputs()
+			for i := range s.Units {
+				s.Units[i].Language = model.Python
+				s.Units[i].Root = "team." + s.Units[i].ID
+				r[i].Scope = model.BuildScope{Language: model.Python, Interpreter: "3.14.0", Platform: "linux"}
+			}
+			s.Interfaces[0].Imports = []string{"team.stock.api"}
+			r[0].Imports[0].Source = "team.shop"
+			r[0].Imports[0].Target = tc.target
+			r[0].Imports[0].Resolution = model.Resolution{Kind: model.Python, Package: tc.pkg, Detail: "collapsed", Revision: tc.revision}
+			got := CheckSystem(t.Context(), s, r, e, nil)
+			assertSystemGap(t, got, tc.rule)
+			if tc.rule == "insufficient-detail" && got.Gaps[0].Fix != "Supply a report with exact import targets for the provider." {
+				t.Fatal(got.Gaps)
+			}
+		})
+	}
+}
+
 func TestSystemExactResultLimitAndDeduplication(t *testing.T) {
 	for _, duplicates := range []bool{false, true} {
 		t.Run(strconv.FormatBool(duplicates), func(t *testing.T) {

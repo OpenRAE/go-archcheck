@@ -35,7 +35,12 @@ stdout 'allow'
 ! stderr .
 # python-detail
 exitcode 1 starchart system -model python-detail.yaml -report shop=python-detail.consumer.json -report stock=python-detail.provider.json -expect shop=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -expect stock=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -bind '{"consumer":"shop","provider":"stock","resolution":{"kind":"python","package":"stock","detail":"exact","revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}'
-stdout 'insufficient-detail'
+stdout 'insufficient-detail shop -> stock main.py:8:2: '
+stdout 'fix: Supply a report with exact import targets for the provider.'
+! stderr .
+# python-external: no interface rule needs the submodule of an external package.
+exitcode 0 starchart system -model python-detail.yaml -report shop=python-external.consumer.json -report stock=python-detail.provider.json -expect shop=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -expect stock=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+stdout 'Coverage gaps\nnone'
 ! stderr .
 
 -- system.yaml --
@@ -191,6 +196,9 @@ func Value() int { return 1 }
 
 -- python-detail.yaml --
 {"version": "1", "units": [{"id": "shop", "repo": "team/shop", "language": "python", "root": "shop"}, {"id": "stock", "repo": "team/stock", "language": "python", "root": "stock"}], "interfaces": [{"owner": "stock", "id": "read", "imports": ["stock.api"]}, {"owner": "stock", "id": "http", "service": "contracts/stock/v1"}], "permissions": [{"consumer": "shop", "provider": "stock", "interface": "read"}], "services": [{"consumer": "shop", "provider": "stock", "interface": "http"}]}
+
+-- python-external.consumer.json --
+{"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "shop", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": {"language": "python", "interpreter": "3.14.0", "platform": "linux", "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": [{"source": "shop", "target": "requests", "site": {"path": "main.py", "line": 8, "column": 2}, "resolution": {"kind": "python", "package": "requests", "detail": "collapsed"}}]}
 
 -- python-detail.consumer.json --
 {"version": "1", "producer": {"name": "inventory", "version": "0.1.0"}, "unit": "shop", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": {"language": "python", "interpreter": "3.14.0", "platform": "linux", "tests": true}, "coverage": {"status": "complete", "gaps": []}, "imports": [{"source": "shop", "target": "stock.api", "site": {"path": "main.py", "line": 8, "column": 2}, "resolution": {"kind": "python", "package": "stock", "detail": "collapsed", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}]}
