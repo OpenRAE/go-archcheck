@@ -1,6 +1,6 @@
 # 0001: One model states the architecture and configures the checks
 
-Date: 2026-11-01.
+Date: 2026-11-01. See the [initial model](../../architecture/designs/0001-initial-model.md).
 
 ## Context
 
