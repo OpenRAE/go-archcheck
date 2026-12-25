@@ -126,23 +126,39 @@ func parseFrontMatter(content []byte) (frontMatter, bool) {
 }
 
 // CheckChange returns a finding when the structure of the model changed
-// between base and head, and no record name is new in head. base and head
+// between base and head, and no design number is new in head. base and head
 // are the models at the base revision and in the change; baseNames and
-// headNames are the record file names at the same revisions.
+// headNames are the record file names at the same revisions. A name that
+// states no design number does not count.
 func CheckChange(base, head *model.Model, baseNames, headNames []string, location string) ([]finding.Finding, error) {
 	same, err := sameStructure(base, head)
 	if err != nil {
 		return nil, err
 	}
-	if same || slices.ContainsFunc(headNames, func(name string) bool { return !slices.Contains(baseNames, name) }) {
+	if same || addsNumber(baseNames, headNames) {
 		return nil, nil
 	}
 	return []finding.Finding{{
 		Location: location,
 		Rule:     finding.Record,
-		Message:  "the change alters the structure of the model, but it adds no design record",
-		Fix:      "Add a design record that states the reasons for the structural change, in the same change.",
+		Message:  "the change alters the structure of the model, but it adds no design record with a new number",
+		Fix:      "Add a design record with a new design number that states the reasons for the structural change, in the same change.",
 	}}, nil
+}
+
+// addsNumber reports whether headNames has a design number that baseNames does
+// not have.
+func addsNumber(baseNames, headNames []string) bool {
+	used := make(map[int]bool, len(baseNames))
+	for _, name := range baseNames {
+		if number, ok := Number(name); ok {
+			used[number] = true
+		}
+	}
+	return slices.ContainsFunc(headNames, func(name string) bool {
+		number, ok := Number(name)
+		return ok && !used[number]
+	})
 }
 
 // sameStructure reports whether two models have the same structure. It

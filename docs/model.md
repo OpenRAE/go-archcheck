@@ -77,11 +77,15 @@ It checks the rules below when the model meets the schema.
 - External entries in a layer have distinct paths outside the Go standard library.
 - All package patterns for a component must belong to one layer. Component package patterns cannot overlap.
 - A component in an isolated layer cannot depend on another component in the same layer.
+- If a component depends on a component in a different layer, its layer must list that layer in `uses`.
 - A forbidden symbol must name a builtin function or use `importpath.Name` with an exported `Name`.
 - A `forbid_reachable` pattern must name paths in the module. Only a final `/...` can contain `...`.
 - A forbidden method must have a valid import path without `...`, a Go type name and an exported method name.
 
 ## Code checks
+
+A model finding stops the check before the checker loads packages.
+A design record finding does not. The checker reports record and code findings together.
 
 The checker loads the module's packages and test files with `golang.org/x/tools/go/packages`. It checks the rules below.
 
@@ -174,7 +178,9 @@ The `design` integer must match the number in the file name. Each record has a d
 
 The `issue` integer must be positive. The `title` must contain text.
 
-With `-base-model` and `-base-designs`, the checker reports a structural change with no new design record file name.
+With `-base-model` and `-base-designs`, the checker reports a structural change that adds no record with a new design number.
+A new slug for an existing design number is not a new record.
+
 The structural comparison ignores formatting, names, descriptions, technologies, reasons, and fix messages.
 It includes the model version and the ID, scope, exceptions and prohibitions of each rule.
 

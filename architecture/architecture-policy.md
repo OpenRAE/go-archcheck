@@ -12,7 +12,8 @@ The command gives the model and record packages the same inputs for both version
 The model package uses the schema package for each document.
 The record package compares the two model structures.
 
-The command starts the code check only after these checks pass.
+The command starts the code check only if the model has no finding.
+Findings of the design records and of the base comparison do not stop the code check.
 With `-code=false`, the command stops before the first Go load.
 
 The view command uses the same model validation.
@@ -25,7 +26,7 @@ It cannot give proof of a path or a method use in one build.
 For either new prohibition, `code.CheckActive(ctx, dir, m)` gives the command findings or an error.
 Without these prohibitions, it does no load.
 
-The command combines the two lists with `finding.Sort`.
+The command combines these lists with the record findings and uses `finding.Sort`.
 A code check error stops the command before output of findings.
 
 ## Data flow

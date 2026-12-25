@@ -13,6 +13,7 @@ import (
 const (
 	gapRevisionMismatch   = "revision-mismatch"
 	gapUnresolvedProvider = "unresolved-provider"
+	gapInsufficientDetail = "insufficient-detail"
 )
 
 // SystemResult keeps observed imports separate from declared service intent.
@@ -98,6 +99,8 @@ func systemGap(rule, unit string) Gap {
 		fix = "Supply an independent CI binding for the exact selection."
 	case gapRevisionMismatch:
 		fix = "Regenerate the report at the expected checkout revision."
+	case gapInsufficientDetail:
+		fix = "Supply a report with exact import targets for the provider."
 	case model.RuleResourceLimit:
 		fix = "Reduce the input size or split the comparison."
 	}
@@ -295,8 +298,9 @@ func (c *systemChecker) compare(r model.ImportReport, im model.ImportEvidence) {
 		c.gap(gapUnresolvedProvider, r, im, providerID)
 		return
 	}
-	if language == model.Python && selection.Detail == "collapsed" {
-		c.gap("insufficient-detail", r, im, providerID)
+	needsSubmodule := c.pythonParents[im.Target] || provider != nil && providerID != r.Unit
+	if language == model.Python && selection.Detail == "collapsed" && needsSubmodule {
+		c.gap(gapInsufficientDetail, r, im, providerID)
 		return
 	}
 	if !c.consistent(language, im, provider) {

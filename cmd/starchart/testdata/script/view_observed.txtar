@@ -9,11 +9,12 @@ exitcode 0 starchart view -observed -format json -path example.com/m/a example.c
 stdout '"report_version":2'
 stdout '"scope":"observed"'
 stdout '"build":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":\["goVersion","tags"\]'
-stdout '"owner":"a","findings":\[\],"imports":\[{"to":{"path":"example.com/m/b","variant":"production","forTest":null,"kind":"main"},"module":"example.com/m","file":"a/a_linux.go","line":2,"column":10,"findings":\[{"location":"a/a_linux.go:2","rule":"layer-use","message":".*","fix":".*"}\]}\]'
+stdout '"owner":"a","findings":\[\],"imports":\[{"to":{"path":"example.com/m/b","variant":"production","forTest":null,"kind":"main"},"module":"example.com/m","file":"a/a_linux.go","line":2,"column":10,"findings":\[{"location":"a/a_linux.go:2","rule":"component-dependency","message":".*","fix":".*"},{"location":"a/a_linux.go:2","rule":"layer-use","message":".*","fix":".*"}\]}\]'
 stdout '"found":true,"steps":\[{"to":{"path":"example.com/m/b","variant":"production","forTest":null,"kind":"main"},"file":"a/a_linux.go","line":2,"column":10}\]'
 exitcode 0 starchart view -observed
 ! stderr .
 stdout 'Observed, Prohibited'
+stdout 'Rule <span class="rule">component-dependency</span> at a/a_linux.go:2'
 stdout 'Rule <span class="rule">layer-use</span> at a/a_linux.go:2'
 
 # A pair without a path is a complete result. Another target has other imports.
@@ -82,7 +83,7 @@ layers:
   - {id: a, directory: a, description: A., uses: [], external: []}
   - {id: b, directory: b, description: B., uses: [], external: []}
 components:
-  - {id: a, containers: [app], description: A., packages: [example.com/m/a], depends_on: [b]}
+  - {id: a, containers: [app], description: A., packages: [example.com/m/a]}
   - {id: b, containers: [app], description: B., packages: [example.com/m/b]}
 test_modules: []
 rules: []

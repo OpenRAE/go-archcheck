@@ -4,7 +4,10 @@
     ".": {
       "release-type": "go",
       "package-name": "starchart",
-      "include-component-in-tag": false
+      "include-component-in-tag": false,
+      "extra-files": [
+        "producers/starchart_python.py"
+      ]
     }
   }
 }

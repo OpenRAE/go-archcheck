@@ -1,6 +1,8 @@
 package model
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -101,6 +103,42 @@ func TestValidateComponentGraph(t *testing.T) {
 		if !hasMessage(got, want) {
 			t.Errorf("Validate() = %v, want a finding that contains %q", got, want)
 		}
+	}
+}
+
+func TestValidateLayerPermissions(t *testing.T) {
+	const prohibited = `component "%s" depends on "%s", but layer "%s" does not use layer "%s"`
+	db := Component{ID: "db", Packages: []string{"example.com/shop/internal/adapter/db"}}
+	command := Component{ID: "command", Packages: []string{"example.com/shop/cmd/shop"}}
+	basket := Component{ID: "basket", Packages: []string{"example.com/shop/internal/core/basket"}}
+	lost := Component{ID: "lost", Packages: []string{"example.com/shop/lost"}}
+	for _, tc := range []struct {
+		name      string
+		from      Component
+		to        []Component
+		dependsOn []string
+		want      []string
+	}{
+		{"allowed crossing", db, nil, []string{"cart"}, nil},
+		{"prohibited crossing", basket, []Component{db}, []string{"db"}, []string{fmt.Sprintf(prohibited, "basket", "db", "core", "adapter")}},
+		{"prohibited after allowed", db, []Component{command}, []string{"cart", "command"}, []string{fmt.Sprintf(prohibited, "db", "command", "adapter", "command")}},
+		{"same layer", basket, nil, []string{"cart"}, nil},
+		{"unknown component", basket, nil, []string{"ghost"}, []string{`component "basket" depends on unknown component "ghost"`}},
+		{"unknown source layer", lost, nil, []string{"cart"}, []string{`the packages of component "lost" must sit in exactly one layer`}},
+		{"unknown target layer", basket, []Component{lost}, []string{"lost"}, []string{`the packages of component "lost" must sit in exactly one layer`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := mustParse(t, validYAML)
+			tc.from.DependsOn = tc.dependsOn
+			m.Components = append(append(m.Components, tc.from), tc.to...)
+			var got []string
+			for _, f := range Validate(m, "model.yaml") {
+				got = append(got, f.Message)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("Validate() messages = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
