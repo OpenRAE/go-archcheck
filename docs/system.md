@@ -112,7 +112,8 @@ A different unit ID or an unknown ID gives an `unresolved-provider` gap.
 The original module determines the import namespace.
 
 A local replacement for an external module cannot establish provider evidence.
-A collapsed Python target always gives `insufficient-detail`.
+A collapsed Python target gives `insufficient-detail` when it names a different unit or a parent of a unit root.
+Other collapsed targets need no submodule for an interface rule, so they give no gap.
 
 A binding has `consumer`, `provider` and the exact `resolution` object, including its provider revision.
 Only Go and exact Python resolutions qualify.
@@ -162,6 +163,39 @@ The report omits the pseudo-import `C`.
 
 The producer version is `devel` for a build without a module version.
 The command writes only a report that the comparison accepts.
+
+## Python producer
+
+`starchart_python.py` writes one Python import report to stdout.
+The [producer design](../architecture/python-producer.md) specifies its evidence rules.
+For instructions, see [Create a Python report](check-system.md#create-a-python-report).
+
+```text
+starchart_python.py --package PACKAGE --unit UNIT --revision REV
+  [--source DIR]... [--provider PACKAGE=REV]...
+```
+
+| Flag | Value |
+| --- | --- |
+| `--package` | Required root import package of the unit. |
+| `--unit` | Required unit ID in the system model. |
+| `--revision` | Required full commit ID of the checkout of the unit. |
+| `--source` | Directory that contains an import package. The default is the current directory. |
+| `--provider` | Root import package of a provider and the full commit ID of its checkout. |
+| `-h`, `--help` | Help on stdout with status 0. |
+
+Package roots must not overlap.
+Each parent of a dotted root must be a namespace package.
+A package cannot contain symbolic links.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Report written, with complete or incomplete coverage. |
+| 1 | Lookup, source or write failure. No complete report. |
+| 2 | Usage error. |
+
+The detail is `exact` only when Grimp finds the full target in a package from `--package` or `--provider`.
+The coverage gaps are `unscanned-file` and `unsupported-import`.
 
 ## Results and limits
 

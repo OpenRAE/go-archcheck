@@ -11,11 +11,11 @@
 // The command checks the model, design records, and Go packages. The path and
 // method rules of model version 2 use only the active Go build. The
 // -code=false flag skips the package check. The -base-model and -base-designs
-// flags must appear together. They require a new record file name for a
-// structural change. The base design list has one file name per line, as
-// "git ls-tree --name-only" prints them. With -reservations, the checker
-// reads a local list of tags. Each record then needs the number of its issue,
-// or a tag that reserves its number for its issue.
+// flags must appear together. They require a record with a new design
+// number for a structural change. The base design list has one file name per
+// line, as "git ls-tree --name-only" prints them. With -reservations, the
+// checker reads a local list of tags. Each record then needs the number of its
+// issue, or a tag that reserves its number for its issue.
 //
 // The view command writes declared architecture as offline HTML or versioned JSON
 // on stdout. By default, it reads only the model and does not load Go code or
@@ -178,12 +178,14 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 
 // check returns the findings of the model, the design records and the code.
 // It checks the semantics of the model only when the model meets the schema,
-// and the code only when the model has no defect.
+// and the code only when the model has no defect. Findings of the design
+// records do not stop the code check.
 func check(ctx context.Context, opts options, fsys fs.FS, dir string) ([]finding.Finding, error) {
 	m, findings, err := validatedModel(fsys, opts.model)
 	if err != nil {
 		return nil, err
 	}
+	validModel := len(findings) == 0
 	recordFindings, err := checkRecords(fsys, opts)
 	if err != nil {
 		return nil, err
@@ -196,7 +198,7 @@ func check(ctx context.Context, opts options, fsys fs.FS, dir string) ([]finding
 		}
 		findings = append(findings, changeFindings...)
 	}
-	if len(findings) > 0 || !opts.code {
+	if !validModel || !opts.code {
 		return finding.Sort(findings), nil
 	}
 	if ctx.Err() != nil {
@@ -209,7 +211,7 @@ func check(ctx context.Context, opts options, fsys fs.FS, dir string) ([]finding
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	findings = code.Check(m, opts.model, g)
+	findings = append(findings, code.Check(m, opts.model, g)...)
 	active, err := code.CheckActive(ctx, dir, m)
 	if err != nil {
 		return nil, err

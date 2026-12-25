@@ -23,7 +23,9 @@ The comparison has no package loader, adapter, credential lookup, network reques
 
 The comparison accepts version 1 reports from separate producers.
 `starchart inspect -report` is the [producer for Go](#go-report-producer).
-The producer does not start the comparison.
+The [Python producer](python-producer.md) supplies reports for Python packages.
+
+The producers do not start the comparison.
 
 The schema package compiles each embedded schema with its own identifier.
 It shares the compiler and the sorted leaf errors with the module check.
@@ -47,12 +49,9 @@ It bounds input gaps and service declarations before it adds results.
 Owner indexes use native name segments for Go and Python.
 The comparison builds these indexes once per check.
 
-Only descriptions in [the architecture model](model.yaml) change.
-The same packages, dependencies, relationships and process rules apply.
-`Model.Structure` removes these descriptions before the record check.
-
-The design needs no reservation, new decision or change to CI policy.
-The schema package still has no process operations.
+The checker keeps the packages, dependencies and process rules of [the architecture model](model.yaml).
+[Design 0139](designs/0139-python-producer.md) adds the container for the Python producer.
+The schema package has no process operations.
 
 ## Data flow
 
@@ -179,6 +178,8 @@ Each target gives the absolute native import name after relative import resoluti
 A site gives a unit-relative file and physical line and UTF-8 byte column.
 Both numbers are integers from 1 through 2147483647.
 
+For Python, the path starts at the directory that contains the root import package.
+
 Go scope has OS and architecture IDs, distinct build tags, and Boolean `cgo` and `tests` fields.
 Each tag matches `[A-Za-z0-9_.]+`.
 Python scope has only `language: python`, `interpreter` (a producer version string), `platform` (an ID) and `tests` (Boolean).
@@ -228,8 +229,13 @@ For a standard import, `model.IsStandard` must return true without a matching un
 For Python, `package` gives the import root, independent of the distribution name.
 
 `detail` is `exact` or `collapsed`.
-A collapsed target always gives a gap.
+A collapsed target gives a gap when an interface rule needs its submodule.
+This applies to a target that names a different unit or a parent of a declared Python root.
+
 If the package and a unit overlap, their roots must agree.
+
+Other collapsed targets stay with the local check, for example a standard library package.
+A collapsed target in the same unit has no interface rule.
 
 A missing or inconsistent resolution gives a gap.
 An exact target outside all unit roots stays with the local check if its resolution is consistent.
@@ -373,7 +379,9 @@ Several imports can share that binding.
 
 Gap rules are `invalid-model`, `invalid-report`, `unsupported-version`, `missing-report`, `missing-expectation`, `duplicate-input`, `unknown-unit`, `revision-mismatch`, `incomplete-coverage`, `insufficient-detail`, `unresolved-provider`, `invalid-binding`, `missing-binding`, `input-error` and `resource-limit`.
 A report with a different unit ID gives `invalid-report`.
-A collapsed target gives `insufficient-detail`.
+
+A collapsed target that needs a submodule gives `insufficient-detail`.
+The repair directs the user to a report with exact targets for the provider.
 
 A missing provider revision gives `unresolved-provider`.
 Its repair is `Give the exact provider selection and revision in the report. For a Go report, use starchart inspect -bind.`

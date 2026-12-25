@@ -142,7 +142,7 @@ prose: $(DOC_TOOLS)/.verified
 config:
 	mkdir -p .cache
 	$(MISE) exec -- uv run --locked --no-build python scripts/check_config.py
-	$(MISE) exec -- uv run --locked --no-build coverage run --source=scripts -m unittest discover -s tests
+	$(MISE) exec -- uv run --locked --no-build coverage run --source=scripts,producers -m unittest discover -s tests
 	$(MISE) exec -- uv run --locked --no-build coverage xml -o .cache/python-coverage.xml
 
 ci-check: lint security test mutation fuzz regression arch prose config

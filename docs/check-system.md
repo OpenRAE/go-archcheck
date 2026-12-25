@@ -17,8 +17,8 @@ The [system reference](system.md) specifies the input and result formats.
 The [example files](../cmd/starchart/testdata/system) contain version 1 fixtures.
 
 `starchart system` does not make reports.
-For a Go module, use the [Go import report](#make-a-go-import-report).
-For a Python package, supply a report from a different producer.
+For a Go module, [make the report with `starchart inspect`](#make-a-go-import-report).
+For a Python package, [create the report with the Python producer](#create-a-python-report).
 
 CI must supply the expected revisions and dependency bindings independently of the reports.
 Use full Git object IDs from the checked source revisions.
@@ -61,6 +61,59 @@ The comparison then gives `unresolved-provider` at the import site.
 
 The report contains module paths, relative file names and unit IDs. It contains no checkout directory.
 
+## Create a Python report
+
+The Python producer is one script, [`starchart_python.py`](../producers/starchart_python.py).
+It uses [Grimp](https://grimp.readthedocs.io/en/stable/usage.html) to read the imports of one package.
+It never runs the package.
+
+You need [uv](https://docs.astral.sh/uv/) and a Python version that supports the syntax of the source.
+
+1. Copy the script from the Starchart release that you use.
+2. Check out the consumer and each Python provider at the revisions that you want to compare.
+3. Run the script one time for each Python unit:
+
+```sh
+uv run --no-config --no-build --script starchart_python.py \
+  --package shop --unit shop --revision "$SHOP_REVISION" --source shop/src \
+  --provider "stock=$STOCK_REVISION" --source stock/src > shop.json
+```
+
+The option `--no-config` prevents the use of uv configuration files from a checkout.
+
+Give `--source` for each directory that contains a package.
+Give `--provider` for each Python unit that the package imports.
+Without it, Grimp gives only a collapsed name, and the comparison reports `insufficient-detail`.
+
+Get the revisions from CI, not from a report.
+For each imported provider, add this binding to the comparison:
+
+```json
+{"consumer":"shop","provider":"stock","resolution":{"kind":"python","package":"stock","detail":"exact","revision":"STOCK_REVISION"}}
+```
+
+The script writes each coverage gap to stderr.
+An incomplete report has status 0, and the comparison then rejects it.
+
+| Gap | Corrective action |
+| --- | --- |
+| `unscanned-file` | Remove the file from the package, or give it a name and location that Grimp can read. |
+| `unsupported-import` | Use an ASCII module name, and keep relative imports in the top package. |
+
+Extension modules, directories without `__init__.py` and two files with one module name also cause `unscanned-file`.
+
+### Limits of the Python evidence
+
+The report shows import statements only.
+Complete coverage does not include these uses:
+
+- Dynamic imports, for example `importlib.import_module` or `__import__`.
+- Access to a submodule through an attribute of an imported package.
+- Requests to a service. An import of an HTTP library is not evidence of a request.
+
+Declare each service link in the system model.
+The comparison shows the link separately and keeps its runtime use unknown.
+
 ## Run the comparison
 
 From the directory that contains the example files, run:
@@ -93,7 +146,8 @@ Paths in reports and service references are data.
 | `missing-expectation` | Supply the independent expected revision. |
 | `revision-mismatch` | Generate the report at the expected revision. |
 | `missing-binding`, `invalid-binding` | Supply the exact selection and provider revision from CI. |
-| `incomplete-coverage`, `insufficient-detail` | Supply complete evidence with exact import targets. |
+| `incomplete-coverage` | Correct the coverage gaps that the producer gives, then create the report again. |
+| `insufficient-detail` | Supply a report with exact import targets. For Python, add `--provider` and import an exact submodule. |
 | `unresolved-provider` | Give the exact provider selection and revision in the report. For a Go report, add the binding to `starchart inspect`. |
 | `duplicate-input`, `unknown-unit` | Correct duplicate inputs or unit references. |
 | `invalid-model`, `invalid-report`, `unsupported-version` | Correct the input against its version 1 schema. |
