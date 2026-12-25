@@ -11,11 +11,11 @@
 // The command checks the model, design records, and Go packages. The path and
 // method rules of model version 2 use only the active Go build. The
 // -code=false flag skips the package check. The -base-model and -base-designs
-// flags must appear together. They require a new record file name for a
-// structural change. The base design list has one file name per line, as
-// "git ls-tree --name-only" prints them. With -reservations, the checker
-// reads a local list of tags. Each record then needs the number of its issue,
-// or a tag that reserves its number for its issue.
+// flags must appear together. They require a record with a new design
+// number for a structural change. The base design list has one file name per
+// line, as "git ls-tree --name-only" prints them. With -reservations, the
+// checker reads a local list of tags. Each record then needs the number of its
+// issue, or a tag that reserves its number for its issue.
 //
 // The view command writes declared architecture as offline HTML or versioned JSON
 // on stdout. By default, it reads only the model and does not load Go code or

@@ -1,9 +1,19 @@
-# A structural change since the base model needs a new design record.
+# A structural change since the base model needs a record with a new design number.
 exitcode 1 starchart -code=false -base-model base/model.yaml -base-designs base/designs.txt
 stderr 'adds no design record'
 stderr '^starchart: 1 finding$'
 
-# A new record in the same change meets the rule.
+# A new slug for an existing design number does not meet the rule.
+mv architecture/designs/0001-start.md architecture/designs/0001-renamed.md
+exitcode 1 starchart -code=false -base-model base/model.yaml -base-designs base/designs.txt
+stderr 'adds no design record with a new number'
+stderr '^starchart: 1 finding$'
+
+# Without a structural change, a rename is permitted.
+exec starchart -code=false -base-model architecture/model.yaml -base-designs base/designs.txt
+stdout '^starchart: no findings$'
+
+# A record with a new number in the same change meets the rule.
 cp base/0002-move.md architecture/designs/0002-move.md
 exec starchart -code=false -base-model base/model.yaml -base-designs base/designs.txt
 stdout '^starchart: no findings$'
