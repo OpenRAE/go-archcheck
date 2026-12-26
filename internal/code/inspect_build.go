@@ -8,6 +8,18 @@ import (
 	"strings"
 )
 
+// inspectBuild loads the current production build with its toolchain and build tags.
+func inspectBuild(ctx context.Context, dir string) (Inspection, error) {
+	r, err := Inspect(ctx, dir, false)
+	if err != nil {
+		return Inspection{}, err
+	}
+	if err := addBuildSettings(ctx, dir, &r, load); err != nil {
+		return Inspection{}, err
+	}
+	return r, nil
+}
+
 // addBuildSettings records the toolchain and the build tags of a loaded build.
 // A setting without evidence stays unknown and keeps its gap.
 func addBuildSettings(ctx context.Context, dir string, r *Inspection, query inspectionLoader) error {

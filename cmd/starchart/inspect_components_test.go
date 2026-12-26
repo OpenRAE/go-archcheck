@@ -25,7 +25,6 @@ func TestComponentArguments(t *testing.T) {
 		{"-components", "-symbol=example.com/private-marker.F"},
 		{"-components", "-type=example.com/private-marker.T", "-interface=example.com/m.I"},
 		{"-components", "private-marker"},
-		{"-components", "-model=private-marker"},
 		{"-components=private-marker"},
 		{"-base", "private-marker"},
 		{"-edge", "private-marker:b"},

@@ -69,17 +69,26 @@ func InspectComponents(ctx context.Context, dir string, m *model.Model, id strin
 	if len(m.Components) == 0 {
 		return ComponentInspection{}, ErrComponentsEmpty
 	}
-	if id != "" && !slices.ContainsFunc(m.Components, func(c model.Component) bool { return c.ID == id }) {
-		return ComponentInspection{}, ErrComponentUnknown
+	if id != "" {
+		if err := checkComponentIDs(m, id); err != nil {
+			return ComponentInspection{}, err
+		}
 	}
-	r, err := Inspect(ctx, dir, false)
+	r, err := inspectBuild(ctx, dir)
 	if err != nil {
 		return ComponentInspection{}, err
 	}
-	if err := addBuildSettings(ctx, dir, &r, load); err != nil {
-		return ComponentInspection{}, err
-	}
 	return measureComponents(ctx, r, m, id)
+}
+
+// checkComponentIDs requires a component of the model for each ID.
+func checkComponentIDs(m *model.Model, ids ...string) error {
+	for _, id := range ids {
+		if !slices.ContainsFunc(m.Components, func(c model.Component) bool { return c.ID == id }) {
+			return ErrComponentUnknown
+		}
+	}
+	return nil
 }
 
 // componentPair is a directed pair of component IDs or package paths.
@@ -209,9 +218,7 @@ func (c *componentMeasurement) edges() (between, within []ComponentEdge) {
 	for _, pair := range slices.SortedFunc(maps.Keys(c.sites), compareComponentPairs) {
 		edge := ComponentEdge{From: pair.from, To: pair.to}
 		for _, packages := range slices.SortedFunc(maps.Keys(c.sites[pair]), compareComponentPairs) {
-			sites := c.sites[pair][packages]
-			slices.SortFunc(sites, func(a, b InspectionSite) int { return compareSemanticSite(&a, &b) })
-			edge.Imports = append(edge.Imports, ComponentImport{From: packages.from, To: packages.to, Sites: slices.Compact(sites)})
+			edge.Imports = append(edge.Imports, ComponentImport{From: packages.from, To: packages.to, Sites: sortedSites(c.sites[pair][packages])})
 		}
 		if edge.From == edge.To {
 			within = append(within, edge)
@@ -220,6 +227,12 @@ func (c *componentMeasurement) edges() (between, within []ComponentEdge) {
 		}
 	}
 	return between, within
+}
+
+// sortedSites sorts the sites in place and removes repeated sites.
+func sortedSites(sites []InspectionSite) []InspectionSite {
+	slices.SortFunc(sites, func(a, b InspectionSite) int { return compareSemanticSite(&a, &b) })
+	return slices.Compact(sites)
 }
 
 // componentCouplings counts the neighbors of every listed component.

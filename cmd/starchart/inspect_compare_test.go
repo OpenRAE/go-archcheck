@@ -114,7 +114,7 @@ func checkRenderer(t *testing.T, name string, render func(io.Writer) error) {
 	if err := render(&full); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(full.String(), `"a\"\n\u001b.go"`) {
+	if !strings.Contains(full.String(), `"a\"\n\u001b.go"`) || strings.Contains(full.String(), "\x1b") {
 		t.Errorf("escaped %s = %q", name, full.String())
 	}
 	for budget := range full.Len() {

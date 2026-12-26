@@ -18,6 +18,7 @@ Both commands accept `-json`.
 `-base` needs `-components`, or `-impact` for a [package snapshot](package-impact.md).
 
 The command rejects each of them with the other and with `-component`.
+`-edge` can also select the cycle of a [component trial](component-trial.md).
 
 A comparison already explains each new edge and shows all components.
 

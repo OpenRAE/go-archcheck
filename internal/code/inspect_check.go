@@ -119,12 +119,8 @@ func (o *observer) observe(p InspectionPackage, selector InspectionSelector, occ
 			return ObservedPackage{}, err
 		}
 		if inLayer {
-			checked := Import{Path: path, Line: imp.Line}
-			if imp.Module != nil {
-				checked.Module = *imp.Module
-			}
 			// One import at a time keeps each finding with its occurrence.
-			policy.Files = []File{{Name: imp.File, Test: occurrence.test, Imports: []Import{checked}}}
+			policy.Files = []File{{Name: imp.File, Test: occurrence.test, Imports: []Import{checkedImport(path, imp.Line, imp.Module)}}}
 			o.checker.checkPackage(policy)
 		}
 		imp.Findings = o.take()
@@ -134,6 +130,15 @@ func (o *observer) observe(p InspectionPackage, selector InspectionSelector, occ
 		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
 	})
 	return observed, nil
+}
+
+// checkedImport gives an observed import the form that the checker reads.
+func checkedImport(path string, line int, module *string) Import {
+	imp := Import{Path: path, Line: line}
+	if module != nil {
+		imp.Module = *module
+	}
+	return imp
 }
 
 // target gives the import without its findings, and its import path.

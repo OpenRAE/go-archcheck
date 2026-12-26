@@ -41,6 +41,10 @@ func componentRenderer(ctx context.Context, dir string, m *model.Model, opts ins
 		r, err := code.CompareComponents(ctx, dir, m, base[0])
 		return func(w io.Writer) error { return renderComparison(w, r, opts.json) }, err
 	}
+	if opts.trying() {
+		r, err := tryComponents(ctx, dir, m, opts)
+		return func(w io.Writer) error { return renderTrial(w, r, opts.json) }, err
+	}
 	if opts.edgeFrom != "" {
 		r, err := code.ExplainComponentEdge(ctx, dir, m, opts.edgeFrom, opts.edgeTo)
 		return func(w io.Writer) error { return renderExplanation(w, r, opts.json) }, err

@@ -81,7 +81,7 @@ package "example.com/m/z" "z" "production" null
 -- inventory.json --
 {"version":"1","scope":{"module":"example.com/m","goVersion":null,"goos":"linux","goarch":"amd64","tags":null,"cgo":false,"tests":false},"gaps":["goVersion","tags"],"packages":[{"path":"example.com/m","name":"m","variant":"production","forTest":null,"files":[{"path":"p.go","imports":[{"path":"example.com/m/z","kind":"main","module":"example.com/m","replacement":"none","line":2,"column":10}]}]},{"path":"example.com/m/z","name":"z","variant":"production","forTest":null,"files":[{"path":"z/z.go","imports":[]}]}]}
 -- help.txt --
-usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | -edge FROM:TO] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -symbol selector | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
+usage: starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | [-edge FROM:TO] [-omit PATH:PATH | -model path]] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -symbol selector | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
 Inspect one Go build in the current module.
 With no query, show packages and direct imports.
   -tests               Include separate test variants for inventory, -symbol, -path, -suggest or -report.
@@ -96,9 +96,12 @@ With no query, show packages and direct imports.
   -base FILE           With -components, show the changes since the component report in FILE.
                        With -impact, read the base snapshot from FILE.
   -edge FROM:TO        With -components, show one dependency and its shortest return path.
+                       With -omit or -model, show this cycle before and after the trial.
+  -omit PATH:PATH      With -components, try the build without one package import.
   -suggest             Show candidate layers and component owners.
   -model path          With -suggest, compare the packages with a local model.
                        With -snapshot, add the package owners of a local model.
+                       With -components, try this model on the same build.
   -snapshot REVISION   Write a JSON snapshot with the commit ID of this checkout.
   -impact              Show the owners, importers, candidate tests and declaration uses of a change.
   -package PATH        With -impact, propose a change to one package in the base snapshot.
@@ -110,6 +113,9 @@ With no query, show packages and direct imports.
   -bind JSON           With -report, give the revision of one selected module. Repeat for each module.
 Use -components without -tests or another query. It reads architecture/model.yaml.
 Use only one of -component, -base and -edge.
+Use only one of -omit and -model, without -component or -base. A trial changes no file.
+Give the package with the import first in -omit. Use two package paths of this module.
+Set GOOS, GOARCH and CGO_ENABLED for a trial. After an edit, run starchart and the tests.
 For -components, write FILE with starchart inspect -components -json in the base checkout.
 Each FILE must be a regular file below the current directory. Use forward slashes.
 Use only letters, digits, _, . and - in each part of the name.

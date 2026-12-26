@@ -43,7 +43,6 @@ func TestParseInspectSuggestConflicts(t *testing.T) {
 		{"-suggest", "-components"},
 		{"-suggest", "-base", "base.json"},
 		{"-suggest", "-edge", "a:b"},
-		{"-components", "-model", "m.yaml"},
 		{"-suggest", "-model"},
 		{"-suggest", "-model", ""},
 		{"-suggest", "-model", "-json"},

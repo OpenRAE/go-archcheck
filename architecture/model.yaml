@@ -60,7 +60,7 @@ layers:
     external: []
   - id: code
     directory: internal/code
-    description: Loads Go packages for model checks, for path and method rules in the active build, and for inspection of one build. Groups packages by directory and owner. Traces changed packages to owners, importers and tests, and changed declarations to their uses. Maps one build and caller bindings to an import report. Compares local import reports with system permissions.
+    description: Loads Go packages for model checks, for path and method rules in the active build, and for inspection of one build. Groups packages by directory and owner. Traces changed packages to owners, importers and tests, and changed declarations to their uses. Tries an import removal or a second model on one build. Maps one build and caller bindings to an import report. Compares local import reports with system permissions.
     uses: [model, finding]
     external:
       - path: golang.org/x/tools/go/packages
@@ -110,7 +110,7 @@ components:
     depends_on: [code, record, model, finding]
   - id: code
     containers: [checker]
-    description: Loads Go packages for model checks. Applies path and method rules to the active build. Gives inventory, declaration, type, shortest import path and import rule evidence for one build. Groups packages into ownership candidates. Measures component dependencies from production imports and compares them with a base report. Captures revision snapshots and traces changed packages to owners, importers and tests, and changed declarations to their uses. Maps one build and caller bindings to an import report. Compares local import reports with system permissions.
+    description: Loads Go packages for model checks. Applies path and method rules to the active build. Gives inventory, declaration, type, shortest import path and import rule evidence for one build. Groups packages into ownership candidates. Measures component dependencies from production imports and compares them with a base report. Compares one build before and after a trial import removal or ownership change. Captures revision snapshots and traces changed packages to owners, importers and tests, and changed declarations to their uses. Maps one build and caller bindings to an import report. Compares local import reports with system permissions.
     packages: [github.com/autarchy-ai/starchart/internal/code]
     depends_on: [model, finding]
     modules: [golang.org/x/tools, golang.org/x/mod]
