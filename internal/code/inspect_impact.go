@@ -22,9 +22,11 @@ const (
 	knownEvidence     = "known"
 	possibleEvidence  = "possible"
 	changedFileReason = "changed-file"
+	proposedReason    = "proposed"
+	unknownFile       = "file"
 )
 
-// ImpactReport is the version 1 report of affected packages, their importers and candidate tests.
+// ImpactReport is the version 2 report of affected packages and declarations, their uses, importers and candidate tests.
 type ImpactReport struct {
 	Query   string `json:"query"`
 	Version string `json:"version"`
@@ -42,10 +44,12 @@ type ImpactReport struct {
 type ImpactSide struct {
 	Revision string `json:"revision"`
 	// Model states whether the snapshot has package owners.
-	Model     bool             `json:"model"`
-	Affected  []ImpactPackage  `json:"affected"`
-	Consumers []ImpactImporter `json:"consumers"`
-	Tests     []ImpactImporter `json:"tests"`
+	Model    bool            `json:"model"`
+	Affected []ImpactPackage `json:"affected"`
+	// Declarations is empty for a proposed package.
+	Declarations []ImpactDeclaration `json:"declarations"`
+	Consumers    []ImpactImporter    `json:"consumers"`
+	Tests        []ImpactImporter    `json:"tests"`
 }
 
 // ImpactPackage is one affected package with its owner at one revision.
@@ -94,11 +98,16 @@ func ProposeImpact(ctx context.Context, base []byte, pkg string) (ImpactReport, 
 	if !side.packages[pkg] {
 		return ImpactReport{}, ErrImpactPackage
 	}
-	side.mark(pkg, "proposed")
-	report := newImpactReport(snapshot.Scope, snapshot.Gaps, side)
+	return side.propose(ctx, pkg)
+}
+
+// propose reports a planned change to one package without head evidence.
+func (e *impactEvidence) propose(ctx context.Context, pkg string) (ImpactReport, error) {
+	e.mark(pkg, proposedReason)
+	report := newImpactReport(e.snapshot.Scope, e.snapshot.Gaps, e)
 	report.Proposal = &pkg
 	report.Gaps = append(report.Gaps, headSide)
-	return report.finish(ctx, side, nil)
+	return report.finish(ctx, e, nil)
 }
 
 // CompareImpact finds the importers and tests of the packages that changed between two snapshots.
@@ -114,8 +123,10 @@ func CompareImpact(ctx context.Context, input ImpactInput) (ImpactReport, error)
 	base, head := newImpactEvidence(baseSide, before), newImpactEvidence(headSide, after)
 	base.compare(head, changes, "removed")
 	head.compare(base, changes, "added")
+	base.compareDeclarations(head, "removed")
+	head.compareDeclarations(base, "added")
 	report := newImpactReport(after.Scope, after.Gaps, base, head)
-	report.Unknown = unknownFiles(base, head, changes)
+	report.Unknown = append(unknownFiles(base, head, changes), unsupportedChanges(base, head, changes)...)
 	return report.finish(ctx, base, head)
 }
 
@@ -173,21 +184,27 @@ type impactEvidence struct {
 	snapshot revisionSnapshot
 	owners   map[string]string
 	packages map[string]bool
-	files    map[string][]InspectionImport
-	affected map[string]*ImpactPackage
+	files    map[string]InspectionFile
+	// production has the files of the production variants.
+	production map[string]bool
+	affected   map[string]*ImpactPackage
 	// starts has the variants with a listed file.
 	starts map[InspectionSelector]bool
+	// traced states whether the report shows declarations and their uses.
+	traced  bool
+	changed []changedDeclaration
 }
 
 func newImpactEvidence(side string, s revisionSnapshot) *impactEvidence {
 	e := &impactEvidence{
 		side: side, snapshot: s, owners: packageOwners(s.Assignments), packages: map[string]bool{},
-		files: map[string][]InspectionImport{}, affected: map[string]*ImpactPackage{}, starts: map[InspectionSelector]bool{},
+		files: map[string]InspectionFile{}, production: map[string]bool{}, affected: map[string]*ImpactPackage{}, starts: map[InspectionSelector]bool{},
 	}
 	for _, p := range s.Packages {
 		e.packages[ownedPackage(p)] = true
 		for _, f := range p.Files {
-			e.files[*f.Path] = f.Imports
+			e.files[*f.Path] = f
+			e.production[*f.Path] = e.production[*f.Path] || p.Variant == productionVariant
 		}
 	}
 	return e
@@ -264,14 +281,17 @@ func (e *impactEvidence) isStart(p InspectionPackage) bool {
 func (e *impactEvidence) report(ctx context.Context) (ImpactSide, error) {
 	r := ImpactSide{Revision: e.snapshot.Revision, Model: e.snapshot.Model, Affected: e.affectedPackages()}
 	var err error
+	if r.Declarations, err = e.declarations(ctx); err != nil {
+		return ImpactSide{}, err
+	}
 	r.Consumers, r.Tests, err = e.importers(ctx)
 	return r, err
 }
 
 func newImpactReport(scope InspectionScope, gaps []string, sides ...*impactEvidence) ImpactReport {
 	r := ImpactReport{
-		Query: "impact", Version: "1", Scope: scope,
-		Gaps: append([]string{"dynamic-use", "external-consumer", "other-build"}, gaps...), Unknown: []ImpactUnknown{},
+		Query: "impact", Version: "2", Scope: scope,
+		Gaps: append([]string{"dynamic-use", "external-consumer", "other-build", "unsupported-change"}, gaps...), Unknown: []ImpactUnknown{},
 	}
 	for _, e := range sides {
 		if !e.snapshot.Model {
@@ -287,18 +307,18 @@ func (r ImpactReport) finish(ctx context.Context, base, head *impactEvidence) (I
 	if r.Base, err = base.report(ctx); err != nil {
 		return ImpactReport{}, err
 	}
-	r.Unknown = append(r.Unknown, base.unknownOwners(r.Base)...)
+	r.Unknown = append(r.Unknown, base.unknownEvidence(r.Base)...)
 	if head != nil {
 		side, headErr := head.report(ctx)
 		if headErr != nil {
 			return ImpactReport{}, headErr
 		}
 		r.Head = &side
-		r.Unknown = append(r.Unknown, head.unknownOwners(side)...)
+		r.Unknown = append(r.Unknown, head.unknownEvidence(side)...)
 	}
 	slices.Sort(r.Gaps)
 	slices.SortFunc(r.Unknown, func(a, b ImpactUnknown) int {
-		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name), compareNullable(a.Side, b.Side))
+		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name), compareNullable(a.Side, b.Side), cmp.Compare(a.Reason, b.Reason))
 	})
 	return r, nil
 }
@@ -308,7 +328,7 @@ func (r ImpactReport) finish(ctx context.Context, base, head *impactEvidence) (I
 func unknownFiles(base, head *impactEvidence, changes map[string]bool) []ImpactUnknown {
 	unknown := []ImpactUnknown{}
 	add := func(side *string, name, reason string) {
-		unknown = append(unknown, ImpactUnknown{Side: side, Kind: "file", Name: name, Reason: reason})
+		unknown = append(unknown, ImpactUnknown{Side: side, Kind: unknownFile, Name: name, Reason: reason})
 	}
 	const omitted = "not-in-changes"
 	for name := range changes {
@@ -318,13 +338,13 @@ func unknownFiles(base, head *impactEvidence, changes map[string]bool) []ImpactU
 			add(nil, name, "outside-inventory")
 		}
 	}
-	for name, imports := range base.files {
+	for name, file := range base.files {
 		current, found := head.files[name]
 		switch {
 		case changes[name]:
 		case !found:
 			add(&base.side, name, omitted)
-		case !slices.EqualFunc(imports, current, sameImportSite):
+		case !slices.EqualFunc(file.Imports, current.Imports, sameImportSite):
 			add(nil, name, omitted)
 		}
 	}
@@ -340,6 +360,11 @@ func sameImportSite(a, b InspectionImport) bool {
 	return a.Path == b.Path && *a.Line == *b.Line && *a.Column == *b.Column
 }
 
+// unknownEvidence gives the files without uses and the packages without owners.
+func (e *impactEvidence) unknownEvidence(r ImpactSide) []ImpactUnknown {
+	return append(e.untypedFiles(), e.unknownOwners(r)...)
+}
+
 // unknownOwners gives the packages in the report that the model gives no component.
 func (e *impactEvidence) unknownOwners(r ImpactSide) []ImpactUnknown {
 	if !r.Model {
@@ -351,6 +376,11 @@ func (e *impactEvidence) unknownOwners(r ImpactSide) []ImpactUnknown {
 	}
 	for _, row := range slices.Concat(r.Consumers, r.Tests) {
 		missing[row.owned()] = row.Owner == nil
+	}
+	for _, d := range r.Declarations {
+		for _, u := range d.Uses {
+			missing[ownedPackage(InspectionPackage{Path: u.Path, Variant: u.Variant, ForTest: u.ForTest})] = u.Owner == nil
+		}
 	}
 	unknown := []ImpactUnknown{}
 	for pkg, absent := range missing {

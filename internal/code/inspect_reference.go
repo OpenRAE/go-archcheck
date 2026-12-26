@@ -13,10 +13,10 @@ type referenceScanner struct {
 	build    inspectionBuild
 	pkg      *packages.Package
 	identity InspectionIdentity
-	targets  map[types.Object]int
-	results  []InspectionSymbolResult
-	calls    map[*ast.Ident]string
-	err      error
+	// lists gives the lists that receive each use of an original object.
+	lists func(types.Object) []*[]InspectionReference
+	calls map[*ast.Ident]string
+	err   error
 }
 
 func (b inspectionBuild) references(ctx context.Context, declarations []selectedDeclaration, r *SymbolInspection) error {
@@ -44,23 +44,36 @@ func (b inspectionBuild) references(ctx context.Context, declarations []selected
 // and scans the other files.
 func (b inspectionBuild) scanReferences(ctx context.Context, entry inspectedPackage, targets map[types.Object]int, results []InspectionSymbolResult) (bool, error) {
 	complete := true
-	scanner := referenceScanner{build: b, pkg: entry.pkg, identity: InspectionIdentity{Path: entry.report.Path, Variant: entry.report.Variant, ForTest: entry.report.ForTest}, targets: targets, results: results}
+	scanner := newReferenceScanner(b, entry, func(obj types.Object) []*[]InspectionReference {
+		if index, ok := targets[obj]; ok {
+			return []*[]InspectionReference{&results[index].References}
+		}
+		return nil
+	})
 	for _, name := range entry.pkg.GoFiles {
-		syntax, _, typed, err := inspectionSyntax(entry.pkg, name)
+		typed, err := scanner.scanFile(ctx, name)
 		if err != nil {
 			return false, err
 		}
-		if !typed {
-			complete = false
-			continue
-		}
-		scanner.calls = make(map[*ast.Ident]string)
-		scanner.scan(ctx, syntax, InspectionFrom{Kind: "package"})
-		if scanner.err != nil {
-			return false, scanner.err
-		}
+		complete = complete && typed
 	}
 	return complete, nil
+}
+
+func newReferenceScanner(b inspectionBuild, entry inspectedPackage, lists func(types.Object) []*[]InspectionReference) *referenceScanner {
+	identity := InspectionIdentity{Path: entry.report.Path, Variant: entry.report.Variant, ForTest: entry.report.ForTest}
+	return &referenceScanner{build: b, pkg: entry.pkg, identity: identity, lists: lists}
+}
+
+// scanFile returns false when the file has no typed original syntax.
+func (s *referenceScanner) scanFile(ctx context.Context, name string) (bool, error) {
+	syntax, _, typed, err := inspectionSyntax(s.pkg, name)
+	if err != nil || !typed {
+		return false, err
+	}
+	s.calls = make(map[*ast.Ident]string)
+	s.scan(ctx, syntax, InspectionFrom{Kind: "package"})
+	return true, s.err
 }
 
 func (s *referenceScanner) scan(ctx context.Context, node ast.Node, from InspectionFrom) {
@@ -128,8 +141,8 @@ func (s *referenceScanner) identifier(id *ast.Ident, from InspectionFrom) {
 	if obj == nil {
 		return
 	}
-	index, ok := s.targets[semanticOrigin(obj)]
-	if !ok {
+	lists := s.lists(semanticOrigin(obj))
+	if len(lists) == 0 {
 		return
 	}
 	site, err := semanticSite(s.pkg, s.build.root, id.Pos())
@@ -144,7 +157,9 @@ func (s *referenceScanner) identifier(id *ast.Ident, from InspectionFrom) {
 			use = "value"
 		}
 	}
-	s.results[index].References = append(s.results[index].References, InspectionReference{Package: s.identity, Site: site, Use: use, From: from})
+	for _, list := range lists {
+		*list = append(*list, InspectionReference{Package: s.identity, Site: site, Use: use, From: from})
+	}
 }
 
 func (s *referenceScanner) selection(expr *ast.SelectorExpr) {

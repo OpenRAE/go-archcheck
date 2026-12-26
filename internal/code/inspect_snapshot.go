@@ -10,9 +10,12 @@ import (
 	"github.com/autarchy-ai/starchart/internal/model"
 )
 
-const errSnapshotLimit ComparisonError = "snapshot exceeds 8 MiB"
+// SnapshotLimit bounds the JSON text of a snapshot in the capture and in the reader.
+const SnapshotLimit = 32 << 20
 
-// revisionSnapshot is the version 1 inventory of one build with a revision label.
+const errSnapshotLimit ComparisonError = "snapshot exceeds 32 MiB"
+
+// revisionSnapshot is the version 2 inventory of one build with its declarations and a revision label.
 type revisionSnapshot struct {
 	Query    string          `json:"query"`
 	Version  string          `json:"version"`
@@ -23,6 +26,9 @@ type revisionSnapshot struct {
 	Model       bool                  `json:"model"`
 	Assignments []ComponentAssignment `json:"assignments"`
 	Packages    []InspectionPackage   `json:"packages"`
+	// Declarations has the exported functions, types and methods of the production packages.
+	Declarations  []SnapshotDeclaration  `json:"declarations"`
+	InterfaceUses []SnapshotInterfaceUse `json:"interfaceUses"`
 }
 
 // InspectSnapshot gives the JSON text of the active build with its tests, the
@@ -31,20 +37,23 @@ func InspectSnapshot(ctx context.Context, dir, revision string, m *model.Model) 
 	if err := matchModule(dir, m); err != nil {
 		return nil, err
 	}
-	r, err := Inspect(ctx, dir, true)
+	b, err := loadInspection(ctx, dir, true, true, load, nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := addBuildSettings(ctx, dir, &r, load); err != nil {
+	if err := addBuildSettings(ctx, dir, &b.report, load); err != nil {
 		return nil, err
 	}
-	s := newSnapshot(r, revision, m)
+	s := newSnapshot(b.report, revision, m)
+	if err := s.addDeclarations(ctx, b); err != nil {
+		return nil, err
+	}
 	return s.encode()
 }
 
 func newSnapshot(r Inspection, revision string, m *model.Model) revisionSnapshot {
 	s := revisionSnapshot{
-		Query: "snapshot", Version: "1", Revision: revision, Scope: r.Scope, Gaps: r.Gaps,
+		Query: "snapshot", Version: "2", Revision: revision, Scope: r.Scope, Gaps: r.Gaps,
 		Model: m != nil, Assignments: []ComponentAssignment{}, Packages: r.Packages,
 	}
 	if m == nil {
@@ -64,7 +73,7 @@ func (s *revisionSnapshot) encode() ([]byte, error) {
 	if err := json.NewEncoder(&out).Encode(s); err != nil {
 		return nil, ErrInspectionIncomplete
 	}
-	if out.Len() > model.ReportLimit {
+	if out.Len() > SnapshotLimit {
 		return nil, errSnapshotLimit
 	}
 	return out.Bytes(), nil
@@ -78,8 +87,8 @@ func parseSnapshot(side string, data []byte) (revisionSnapshot, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return revisionSnapshot{}, malformed
 	}
-	if s.Query != "snapshot" || s.Version != "1" {
-		return revisionSnapshot{}, ComparisonError(side + " report is incompatible: not snapshot report version 1")
+	if s.Query != "snapshot" || s.Version != "2" {
+		return revisionSnapshot{}, ComparisonError(side + " report is incompatible: not snapshot report version 2")
 	}
 	if !s.valid() || s.complete() != nil {
 		return revisionSnapshot{}, malformed
@@ -109,7 +118,7 @@ func (s *revisionSnapshot) valid() bool {
 			return false
 		}
 	}
-	return s.validAssignments(owned)
+	return s.validAssignments(owned) && s.validDeclarations()
 }
 
 // validAssignments requires one owner at most for each package, in path order.
@@ -226,5 +235,6 @@ func (s *revisionSnapshot) complete() error {
 	}
 	s.Scope, s.Gaps, s.Packages = r.Scope, r.Gaps, r.Packages
 	s.Assignments = append([]ComponentAssignment{}, s.Assignments...)
+	s.completeDeclarations()
 	return nil
 }

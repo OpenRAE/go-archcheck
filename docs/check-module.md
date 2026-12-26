@@ -285,6 +285,8 @@ A development toolchain has no release version.
 ### Trace a package change
 
 Use `-impact` to find the owners, importers and candidate tests of changed packages.
+It also shows the uses of changed exported functions, methods and types.
+
 The command reads snapshots. It does not run Git, load a build or start tests.
 
 Use the same Starchart version, Go toolchain, build settings, workspace and dependency selection for all snapshots.
@@ -320,6 +322,24 @@ test "example.com/m/internal/api_test" "external" "example.com/m/internal/api" o
   step "example.com/m/internal/api" "production" null "main" at "internal/api/api_test.go":3:10
   step "example.com/m/internal/store" "production" null "main" at "internal/api/api.go":3:10
 ```
+
+3. To plan a change to one exported function, method or type, select its declaration.
+
+   ```sh
+   starchart inspect -impact -base base.json -symbol example.com/m/internal/store.Store.Save
+   ```
+
+The `use` lines give the source sites.
+For example, this part of a report shows a test that calls the method, and an interface call with an unresolved target.
+
+```text
+declaration "example.com/m/internal/store" "method" "Store" "Save" evidence="known" reasons=["proposed"] signature="func(key string) error" site={"file":"internal/store/store.go","line":9,"column":14}
+  use "example.com/m/internal/api" "internal" "example.com/m/internal/api" owner="api" evidence="known" use="call" at "internal/api/api_test.go":5:43
+  use "example.com/m/internal/api" "production" null owner="api" evidence="unknown" use="dynamic-call" at "internal/api/api.go":9:11
+```
+
+Examine each `unknown` use, because the interface call can have no relation to your method.
+A `consumer` or `test` line without a `use` line shows only an import path.
 
 #### Compare two commits
 
@@ -358,11 +378,17 @@ test "example.com/m/internal/api_test" "external" "example.com/m/internal/api" o
   step "example.com/m/internal/api" "production" null "main" at "internal/api/api_test.go":3:10
 ```
 
+A removed method keeps its old uses on the base side.
+The reason `signature` or `parameter-names` on a `declaration` line does not show that a change is compatible.
+
 If the production files of an importer also changed, it is an affected package and not a consumer.
 Each path stops at the nearest affected package, so the test shows a path to `api` only.
 To show all importers of a removed package, use `-package` with the base snapshot.
 
 Read the `unknown` lines. They give files and owners without evidence.
+
+The reason `no-supported-change` applies, for example, to a file in which only function bodies changed.
+Use `-symbol` with the base snapshot to find the uses of such a function.
 Status `0` does not mean that all items are known.
 
 Use the report to put review and tests in order.
@@ -370,7 +396,7 @@ Do not use it to omit tests, because an import path cannot show each effect of a
 Keep all mandatory tests in CI.
 
 If the head does not compile, its snapshot command gives status `1` and the comparison is not possible.
-You can still use `-package` with the base snapshot. The report then has the gap `head`.
+You can still use `-package` or `-symbol` with the base snapshot. The report then has the gap `head`.
 
 If the command reports an unknown setting, set it as for [component reports](#compare-component-dependencies).
 See the [impact reference](model.md#package-impact) for the fields and the other messages.
