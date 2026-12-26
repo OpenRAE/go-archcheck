@@ -29,9 +29,9 @@ var frontMatterPattern = regexp.MustCompile(`(?s)\A---\r?\n(.*?)\r?\n---(?:\r?\n
 
 // frontMatter is the metadata block at the start of a design record.
 type frontMatter struct {
-	Design int    `yaml:"design"`
-	Issue  int    `yaml:"issue"`
-	Title  string `yaml:"title"`
+	Design int
+	Issue  int
+	Title  string
 }
 
 // Fixes of the record findings.
@@ -72,14 +72,14 @@ func Check(fsys fs.FS, dir string, reservations map[int]int) ([]finding.Finding,
 		if err != nil {
 			return nil, err
 		}
-		meta, ok := parseFrontMatter(content)
+		meta, defects := parseFrontMatter(content)
+		for _, defect := range defects {
+			add(defect, recordFix)
+		}
 		switch {
-		case !ok:
-			add("the record has no valid front matter", recordFix)
+		case len(defects) > 0:
 		case meta.Design != number:
 			add(fmt.Sprintf("the front matter states design %d, but the file name states %d", meta.Design, number), recordFix)
-		case meta.Issue <= 0 || strings.TrimSpace(meta.Title) == "":
-			add("the front matter needs an issue number and a title", recordFix)
 		default:
 			if defect := reservationDefect(reservations, number, meta.Issue); defect != "" {
 				add(defect, reservationFix)
@@ -113,17 +113,41 @@ func Names(fsys fs.FS, dir string) ([]string, error) {
 	return names, nil
 }
 
-// parseFrontMatter decodes the front matter at the start of content.
-func parseFrontMatter(content []byte) (frontMatter, bool) {
+// parseFrontMatter decodes the front matter at the start of content. It
+// returns the defects of the front matter, or the front matter if it has none.
+func parseFrontMatter(content []byte) (frontMatter, []string) {
+	invalid := []string{"the record has no valid front matter"}
 	match := frontMatterPattern.FindSubmatch(content)
 	if match == nil {
-		return frontMatter{}, false
+		return frontMatter{}, invalid
 	}
-	var meta frontMatter
-	if err := model.DecodeYAML(match[1], &meta); err != nil {
-		return frontMatter{}, false
+	// The fields have the type any because a decode into an int or a string
+	// converts other YAML types, and gives a missing field the zero value.
+	var raw struct {
+		Design any `yaml:"design"`
+		Issue  any `yaml:"issue"`
+		Title  any `yaml:"title"`
 	}
-	return meta, true
+	if err := model.DecodeYAML(match[1], &raw); err != nil {
+		return frontMatter{}, invalid
+	}
+	var defects []string
+	design, ok := raw.Design.(int)
+	if !ok {
+		defects = append(defects, "the front matter needs an integer in the design field")
+	}
+	issue, ok := raw.Issue.(int)
+	if !ok || issue <= 0 {
+		defects = append(defects, "the front matter needs a positive integer in the issue field")
+	}
+	title, ok := raw.Title.(string)
+	if !ok || strings.TrimSpace(title) == "" {
+		defects = append(defects, "the front matter needs a string that is not blank in the title field")
+	}
+	if len(defects) > 0 {
+		return frontMatter{}, defects
+	}
+	return frontMatter{Design: design, Issue: issue, Title: title}, nil
 }
 
 // CheckChange returns a finding when the structure of the model changed

@@ -121,7 +121,7 @@ func TestCheckReservations(t *testing.T) {
 		{Location: "d/0002-layers.md", Rule: finding.Record, Message: "design number 2 has no reservation tag design/0002", Fix: fix},
 		{Location: "d/0003-other.md", Rule: finding.Record, Message: "the reservation tag design/0003 names issue 8, but the front matter states issue 5", Fix: fix},
 		{Location: "d/0004-noissue.md", Rule: finding.Record, Message: "the reservation tag design/0004 names no issue, but the front matter states issue 9", Fix: fix},
-		{Location: "d/0005-invalid.md", Rule: finding.Record, Message: "the front matter needs an issue number and a title", Fix: recordFix},
+		{Location: "d/0005-invalid.md", Rule: finding.Record, Message: "the front matter needs a positive integer in the issue field", Fix: recordFix},
 		{Location: "d/0006-mismatch.md", Rule: finding.Record, Message: "the front matter states design 7, but the file name states 6", Fix: recordFix},
 		{Location: "d/0009-taken.md", Rule: finding.Record, Message: "the reservation tag design/0009 names issue 139, but the front matter states issue 9", Fix: fix},
 	}
