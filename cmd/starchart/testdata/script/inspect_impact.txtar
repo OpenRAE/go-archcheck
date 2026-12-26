@@ -166,15 +166,15 @@ starchart inspect: changed file list is malformed; write it with git diff --name
 -- package.txt --
 starchart inspect: package not in base report
 -- version.txt --
-starchart inspect: base report is incompatible: not snapshot report version 1
+starchart inspect: base report is incompatible: not snapshot report version 2
 -- target.txt --
 starchart inspect: head report is incompatible: different goarch
 -- foreign.txt --
 starchart inspect: model module does not match go.mod
 -- proposal.txt --
-query "impact" version="1"
+query "impact" version="2"
 scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=true
-gaps ["dynamic-use","external-consumer","head","other-build"]
+gaps ["dynamic-use","external-consumer","head","other-build","unsupported-change"]
 proposal "example.com/m/internal/store"
 base "$BASE" model=true
 affected "example.com/m/internal/store" owner="store" evidence="known" reasons=["proposed"]
@@ -184,9 +184,9 @@ test "example.com/m/internal/api_test" "external" "example.com/m/internal/api" o
   step "example.com/m/internal/api" "production" null "main" at "internal/api/api_test.go":3:10
   step "example.com/m/internal/store" "production" null "main" at "internal/api/api.go":3:10
 -- comparison.txt --
-query "impact" version="1"
+query "impact" version="2"
 scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=true
-gaps ["dynamic-use","external-consumer","other-build"]
+gaps ["dynamic-use","external-consumer","other-build","unsupported-change"]
 proposal null
 base "$BASE" model=true
 affected "example.com/m/internal/api" owner="api" evidence="known" reasons=["changed-file"]
@@ -205,5 +205,8 @@ affected "example.com/m/internal/shared" owner="store" evidence="known" reasons=
 test "example.com/m/internal/api_test" "external" "example.com/m/internal/api" owner="api" evidence="possible" reason="direct-import"
   step "example.com/m/internal/api" "production" null "main" at "internal/api/api_test.go":3:10
 unknown null "file" "README.md" "outside-inventory"
+unknown null "file" "internal/api/api.go" "no-supported-change"
+unknown "head" "file" "internal/data/data.go" "no-supported-change"
+unknown "base" "file" "internal/store/store.go" "no-supported-change"
 -- comparison.json --
-{"query":"impact","version":"1","proposal":null,"scope":{"module":"example.com/m","goVersion":"$GOVERSION","goos":"linux","goarch":"amd64","tags":[],"cgo":false,"tests":true},"gaps":["dynamic-use","external-consumer","other-build"],"base":{"revision":"$BASE","model":true,"affected":[{"package":"example.com/m/internal/api","owner":"api","evidence":"known","reasons":["changed-file"],"files":["internal/api/api.go"]},{"package":"example.com/m/internal/shared","owner":"api","evidence":"known","reasons":["reassigned"],"files":[]},{"package":"example.com/m/internal/store","owner":"store","evidence":"known","reasons":["changed-file","removed"],"files":["internal/store/store.go"]}],"consumers":[],"tests":[{"path":"example.com/m/internal/api_test","variant":"external","forTest":"example.com/m/internal/api","owner":"api","evidence":"possible","reason":"direct-import","steps":[{"to":{"path":"example.com/m/internal/api","variant":"production","forTest":null,"kind":"main"},"file":"internal/api/api_test.go","line":3,"column":10}]}]},"head":{"revision":"$HEAD","model":true,"affected":[{"package":"example.com/m/internal/api","owner":"api","evidence":"known","reasons":["changed-file"],"files":["internal/api/api.go"]},{"package":"example.com/m/internal/data","owner":"store","evidence":"known","reasons":["added","changed-file"],"files":["internal/data/data.go"]},{"package":"example.com/m/internal/shared","owner":"store","evidence":"known","reasons":["reassigned"],"files":[]}],"consumers":[],"tests":[{"path":"example.com/m/internal/api_test","variant":"external","forTest":"example.com/m/internal/api","owner":"api","evidence":"possible","reason":"direct-import","steps":[{"to":{"path":"example.com/m/internal/api","variant":"production","forTest":null,"kind":"main"},"file":"internal/api/api_test.go","line":3,"column":10}]}]},"unknown":[{"side":null,"kind":"file","name":"README.md","reason":"outside-inventory"}]}
+{"query":"impact","version":"2","proposal":null,"scope":{"module":"example.com/m","goVersion":"$GOVERSION","goos":"linux","goarch":"amd64","tags":[],"cgo":false,"tests":true},"gaps":["dynamic-use","external-consumer","other-build","unsupported-change"],"base":{"revision":"$BASE","model":true,"affected":[{"package":"example.com/m/internal/api","owner":"api","evidence":"known","reasons":["changed-file"],"files":["internal/api/api.go"]},{"package":"example.com/m/internal/shared","owner":"api","evidence":"known","reasons":["reassigned"],"files":[]},{"package":"example.com/m/internal/store","owner":"store","evidence":"known","reasons":["changed-file","removed"],"files":["internal/store/store.go"]}],"declarations":[],"consumers":[],"tests":[{"path":"example.com/m/internal/api_test","variant":"external","forTest":"example.com/m/internal/api","owner":"api","evidence":"possible","reason":"direct-import","steps":[{"to":{"path":"example.com/m/internal/api","variant":"production","forTest":null,"kind":"main"},"file":"internal/api/api_test.go","line":3,"column":10}]}]},"head":{"revision":"$HEAD","model":true,"affected":[{"package":"example.com/m/internal/api","owner":"api","evidence":"known","reasons":["changed-file"],"files":["internal/api/api.go"]},{"package":"example.com/m/internal/data","owner":"store","evidence":"known","reasons":["added","changed-file"],"files":["internal/data/data.go"]},{"package":"example.com/m/internal/shared","owner":"store","evidence":"known","reasons":["reassigned"],"files":[]}],"declarations":[],"consumers":[],"tests":[{"path":"example.com/m/internal/api_test","variant":"external","forTest":"example.com/m/internal/api","owner":"api","evidence":"possible","reason":"direct-import","steps":[{"to":{"path":"example.com/m/internal/api","variant":"production","forTest":null,"kind":"main"},"file":"internal/api/api_test.go","line":3,"column":10}]}]},"unknown":[{"side":null,"kind":"file","name":"README.md","reason":"outside-inventory"},{"side":null,"kind":"file","name":"internal/api/api.go","reason":"no-supported-change"},{"side":"head","kind":"file","name":"internal/data/data.go","reason":"no-supported-change"},{"side":"base","kind":"file","name":"internal/store/store.go","reason":"no-supported-change"}]}

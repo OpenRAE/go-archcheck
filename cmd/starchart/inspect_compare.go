@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 
@@ -13,8 +14,11 @@ import (
 // baseReport names the input of -base in messages.
 const baseReport = "base report"
 
-// inspectInput is a caller's file with its fixed name in messages.
-type inspectInput struct{ label, name string }
+// inspectInput is a caller's file with its fixed name in messages and its size limit in bytes.
+type inspectInput struct {
+	label, name string
+	limit       int
+}
 
 // readInspectInputs opens only the named regular files below the module root.
 func readInspectInputs(ctx context.Context, dir string, inputs ...inspectInput) ([][]byte, error) {
@@ -23,15 +27,16 @@ func readInspectInputs(ctx context.Context, dir string, inputs ...inspectInput) 
 		return nil, code.ComparisonError("cannot read " + inputs[0].label)
 	}
 	defer func() { _ = root.Close() }()
-	reader := systemReader{root: root}
 	contents := make([][]byte, 0, len(inputs))
 	for _, input := range inputs {
-		data, err := reader.read(ctx, input.name, model.ReportLimit)
+		// Each input has its own limit, so a large first input does not make the next limit smaller.
+		reader := systemReader{root: root}
+		data, err := reader.read(ctx, input.name, input.limit)
 		switch {
 		case ctx.Err() != nil:
 			return nil, ctx.Err()
 		case inputRule(err, "") == model.RuleResourceLimit:
-			return nil, code.ComparisonError(input.label + " exceeds 8 MiB")
+			return nil, code.ComparisonError(fmt.Sprintf("%s exceeds %d MiB", input.label, input.limit>>20))
 		case err != nil:
 			return nil, code.ComparisonError("cannot read " + input.label)
 		}

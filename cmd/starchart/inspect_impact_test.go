@@ -22,44 +22,59 @@ const (
 
 func TestParseInspectImpact(t *testing.T) {
 	proposal := "-impact -base b.json -package example.com/m/a"
+	declaration := "-impact -base b.json -symbol example.com/m/a.T.M"
 	comparison := "-impact -base b.json -head h.json -changes c -revisions " + baseID + ":" + headID
 	for args, valid := range map[string]bool{
 		"-snapshot " + baseID:                                 true,
 		"-snapshot " + strings.Repeat("a", 64) + " -json":     true,
 		"-snapshot " + baseID + " -model architecture/m.yaml": true,
-		proposal:            true,
-		proposal + " -json": true,
-		comparison:          true,
+		proposal:               true,
+		proposal + " -json":    true,
+		declaration + " -json": true,
+		"-impact -base b.json -symbol example.com/m/a.F": true,
+		comparison: true,
 		comparison + " -tests=false -components=false": true,
 
-		"-snapshot abc":                             false,
-		"-snapshot " + strings.ToUpper(baseID):      false,
-		"-snapshot " + strings.Repeat("0", 40):      false,
-		"-snapshot " + baseID + " -tests":           false,
-		"-snapshot " + baseID + " -suggest":         false,
-		"-snapshot " + baseID + " -impact":          false,
-		"-snapshot " + baseID + " -base b.json":     false,
-		"-snapshot " + baseID + " -package m/a":     false,
-		"-snapshot " + baseID + " operand":          false,
-		"-snapshot " + baseID + " -model ../m.yaml": false,
-		"-impact":                                         false,
-		"-impact -base b.json":                            false,
-		"-impact -package m/a":                            false,
-		"-impact -base b.json -package m/...":             false,
-		"-impact -base b.json -package -m":                false,
-		"-impact -base b.json -package ../m":              false,
-		"-impact -base= -package m/a":                     false,
-		proposal + " -tests":                              false,
-		proposal + " -components":                         false,
-		proposal + " -component a":                        false,
-		proposal + " -edge a:b":                           false,
-		proposal + " -model m.yaml":                       false,
-		proposal + " -head h.json":                        false,
-		proposal + " -changes c":                          false,
-		proposal + " -revisions " + baseID + ":" + headID: false,
-		comparison + " -package m/a":                      false,
-		comparison + " -path m m":                         false,
-		"-impact -base b.json -head h.json -changes c":    false,
+		"-snapshot abc":                                                         false,
+		"-snapshot " + strings.ToUpper(baseID):                                  false,
+		"-snapshot " + strings.Repeat("0", 40):                                  false,
+		"-snapshot " + baseID + " -tests":                                       false,
+		"-snapshot " + baseID + " -suggest":                                     false,
+		"-snapshot " + baseID + " -impact":                                      false,
+		"-snapshot " + baseID + " -base b.json":                                 false,
+		"-snapshot " + baseID + " -package m/a":                                 false,
+		"-snapshot " + baseID + " operand":                                      false,
+		"-snapshot " + baseID + " -model ../m.yaml":                             false,
+		declaration + " -package m/a":                                           false,
+		declaration + " -head h.json":                                           false,
+		declaration + " -tests":                                                 false,
+		declaration + " -suggest":                                               false,
+		declaration + " -type m/a.T -interface m/a.I":                           false,
+		declaration + " -snapshot " + baseID:                                    false,
+		declaration + " -report shop -revision " + baseID:                       false,
+		comparison + " -symbol m/a.F":                                           false,
+		"-impact -symbol m/a.F":                                                 false,
+		"-impact -base b.json -symbol m/a":                                      false,
+		"-impact -base b.json -symbol (*m/a.T).M":                               false,
+		"-snapshot " + baseID + " -symbol m/a.F":                                false,
+		"-impact":                                                               false,
+		"-impact -base b.json":                                                  false,
+		"-impact -package m/a":                                                  false,
+		"-impact -base b.json -package m/...":                                   false,
+		"-impact -base b.json -package -m":                                      false,
+		"-impact -base b.json -package ../m":                                    false,
+		"-impact -base= -package m/a":                                           false,
+		proposal + " -tests":                                                    false,
+		proposal + " -components":                                               false,
+		proposal + " -component a":                                              false,
+		proposal + " -edge a:b":                                                 false,
+		proposal + " -model m.yaml":                                             false,
+		proposal + " -head h.json":                                              false,
+		proposal + " -changes c":                                                false,
+		proposal + " -revisions " + baseID + ":" + headID:                       false,
+		comparison + " -package m/a":                                            false,
+		comparison + " -path m m":                                               false,
+		"-impact -base b.json -head h.json -changes c":                          false,
 		"-impact -base b.json -head h.json -revisions " + baseID + ":" + headID: false,
 		"-impact -base b.json -changes c -revisions " + baseID + ":" + headID:   false,
 		"-impact -head h.json -changes c -revisions " + baseID + ":" + headID:   false,
@@ -67,14 +82,14 @@ func TestParseInspectImpact(t *testing.T) {
 		comparison + " -revisions " + baseID + ":" + baseID:                     false,
 		comparison + " -revisions abc:" + headID:                                false,
 		comparison + " -revisions " + baseID + ":" + headID + ":" + headID:      false,
-		comparison + " -head=":                  false,
-		comparison + " -changes=":               false,
-		"-package m/a":                          false,
-		"-head h.json":                          false,
-		"-changes c":                            false,
-		"-components -base b.json -head h.json": false,
-		"-components -package m/a":              false,
-		"-revisions " + baseID + ":" + headID:   false,
+		comparison + " -head=":                                                  false,
+		comparison + " -changes=":                                               false,
+		"-package m/a":                                                          false,
+		"-head h.json":                                                          false,
+		"-changes c":                                                            false,
+		"-components -base b.json -head h.json":                                 false,
+		"-components -package m/a":                                              false,
+		"-revisions " + baseID + ":" + headID:                                   false,
 	} {
 		_, err := parseInspect(strings.Fields(args))
 		if valid && err != nil || !valid && !errors.Is(err, errInspectArguments) {
@@ -142,14 +157,20 @@ func TestImpactInputPaths(t *testing.T) {
 
 func TestImpactInputLimit(t *testing.T) {
 	_, dir := impactInputDir(t)
-	writeFile(t, filepath.Join(dir, "limit"), strings.Repeat(" ", model.ReportLimit))
-	checkImpact(t, dir, comparisonArgs("limit", "limit", "limit"), malformedBase)
-	writeFile(t, filepath.Join(dir, "large"), strings.Repeat(" ", model.ReportLimit+1))
-	checkImpactInput(t, dir, "large", "INPUT exceeds 8 MiB")
+	const good = "reports/good.json"
+	writeFile(t, filepath.Join(dir, "snapshot"), strings.Repeat(" ", code.SnapshotLimit))
+	writeFile(t, filepath.Join(dir, "list"), strings.Repeat(" ", model.ReportLimit))
+	// The three inputs together are larger than one reader permits.
+	checkImpact(t, dir, comparisonArgs("snapshot", "snapshot", "list"), malformedBase)
+	writeFile(t, filepath.Join(dir, "snapshot"), strings.Repeat(" ", code.SnapshotLimit+1))
+	writeFile(t, filepath.Join(dir, "list"), strings.Repeat(" ", model.ReportLimit+1))
+	checkImpact(t, dir, comparisonArgs("snapshot", good, good), "base report exceeds 32 MiB")
+	checkImpact(t, dir, comparisonArgs(good, "snapshot", good), "head report exceeds 32 MiB")
+	checkImpact(t, dir, comparisonArgs(good, good, "list"), "changed file list exceeds 8 MiB")
 }
 
 func emptySnapshot(revision string) string {
-	return `{"query":"snapshot","version":"1","revision":"` + revision + `","scope":{"module":"m","goVersion":"go1.27.5","goos":"linux","goarch":"amd64","tags":[],"cgo":false,"tests":true},"gaps":[],"model":false,"assignments":[],"packages":[]}` + "\n"
+	return `{"query":"snapshot","version":"2","revision":"` + revision + `","scope":{"module":"m","goVersion":"go1.27.5","goos":"linux","goarch":"amd64","tags":[],"cgo":false,"tests":true},"gaps":[],"model":false,"assignments":[],"packages":[],"declarations":[],"interfaceUses":[]}` + "\n"
 }
 
 // TestImpactReadsReportsOnly runs in a directory without a module or a model.
@@ -164,6 +185,7 @@ func TestImpactReadsReportsOnly(t *testing.T) {
 		t.Errorf("report = %d, %q, %q", status, out.String(), errOut.String())
 	}
 	checkImpact(t, dir, comparisonArgs("base.json", "reports/good.json", "list"), malformedHead)
+	checkImpact(t, dir, []string{"inspect", "-impact", "-base", "base.json", "-symbol", "m.Private"}, "exported function, method or type not in base report")
 }
 
 func TestImpactCancellation(t *testing.T) {
@@ -192,10 +214,13 @@ func TestImpactOutput(t *testing.T) {
 	}}
 	evidence := code.ImpactSide{
 		Revision: baseID, Affected: []code.ImpactPackage{{Package: "m/a", Evidence: "known", Reasons: []string{"changed-file"}, Files: []string{"a.go"}}},
+		Declarations: []code.ImpactDeclaration{{Package: "m/a", Kind: "func", Name: "F", Evidence: "known", Reasons: []string{"signature"}, Signature: new("func(a\"\n\x1b)"), Uses: []code.ImpactUse{
+			{Path: "m/b", Variant: "production", Owner: &owner, Evidence: "known", Use: "call", File: "b\n.go", Line: 4, Column: 2},
+		}}},
 		Consumers: []code.ImpactImporter{importer}, Tests: []code.ImpactImporter{importer},
 	}
 	report := code.ImpactReport{
-		Query: "impact", Version: "1", Base: evidence, Head: &evidence,
+		Query: "impact", Version: "2", Base: evidence, Head: &evidence,
 		Unknown: []code.ImpactUnknown{{Side: &side, Kind: "owner", Name: "m/a", Reason: "no-component"}},
 	}
 	for _, format := range []bool{false, true} {
@@ -205,7 +230,7 @@ func TestImpactOutput(t *testing.T) {
 	if err := errors.Join(renderImpact(&text, report, false), renderImpact(&encoded, report, true)); err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Count(text.String(), "\n"); lines != 19 {
+	if lines := strings.Count(text.String(), "\n"); lines != 23 {
 		t.Errorf("text has %d lines: %s", lines, text.String())
 	}
 	if !json.Valid(encoded.Bytes()) || strings.Count(encoded.String(), "\n") != 1 {

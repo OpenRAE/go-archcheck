@@ -14,10 +14,6 @@ import (
 // itself name location, the path of the model file.
 func Check(m *model.Model, location string, g Graph) []finding.Finding {
 	c := checker{model: m, graph: g, location: location}
-	c.packages = map[string]bool{}
-	for _, p := range g.Packages {
-		c.packages[p.Path] = true
-	}
 	c.checkModule()
 	for _, name := range g.Unread {
 		c.add(finding.Finding{
@@ -39,7 +35,6 @@ type checker struct {
 	model    *model.Model
 	graph    Graph
 	location string
-	packages map[string]bool
 	findings []finding.Finding
 }
 

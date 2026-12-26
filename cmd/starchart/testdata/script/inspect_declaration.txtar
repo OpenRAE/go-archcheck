@@ -1,0 +1,192 @@
+# A snapshot gives the uses of exported declarations without Git, a token or a second build.
+env GOWORK=off
+env GOPROXY=off
+env GOTOOLCHAIN=local
+env GH_TOKEN=
+env CGO_ENABLED=0
+env GOOS=linux
+env GOARCH=amd64
+env GOFLAGS=
+env BASE=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+env HEAD=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+exitcode 0 starchart inspect -snapshot $BASE -model architecture/model.yaml
+mkdir reports
+cp stdout reports/base.json
+
+# A proposal separates known uses, possible importers and unresolved interface calls.
+exitcode 0 starchart inspect -impact -base reports/base.json -symbol example.com/m/internal/store.Store.Save
+! stderr .
+cmpenv stdout proposal.txt
+
+# A selector without a supported declaration has a fixed message.
+exitcode 1 starchart inspect -impact -base reports/base.json -symbol example.com/m/internal/store.PrivateMarker
+! stdout .
+cmp stderr absent.txt
+exitcode 1 starchart inspect -impact -base reports/base.json -symbol example.com/m/internal/store.Limit
+! stdout .
+cmp stderr absent.txt
+exitcode 2 starchart inspect -impact -base reports/base.json -symbol example.com/m/internal/store.Store -package example.com/m/internal/store
+! stdout .
+stderr '^starchart inspect: invalid arguments$'
+
+# The head removes one method, renames one parameter, changes one signature and changes one body.
+cp store.txt internal/store/store.go
+cp size.txt internal/store/size.go
+cp api.txt internal/api/api.go
+cp api_test.txt internal/api/api_test.go
+exitcode 0 starchart inspect -snapshot $HEAD -model architecture/model.yaml
+cp stdout reports/head.json
+nullist changes.txt changes.nul
+exitcode 0 starchart inspect -impact -base reports/base.json -head reports/head.json -revisions $BASE:$HEAD -changes changes.nul
+! stderr .
+cmpenv stdout comparison.txt
+exitcode 0 starchart inspect -impact -base reports/base.json -head reports/head.json -revisions $BASE:$HEAD -changes changes.nul -json
+stdout '"declarations":\[\{"package":"example.com/m/internal/store","kind":"func","receiver":null,"name":"Open","evidence":"known","reasons":\["signature"\],"signature":"func\(name string\) example.com/m/internal/store.Store","site":\{"file":"internal/store/store.go","line":7,"column":6\},"uses":\[\{"path":"example.com/m/internal/api","variant":"production","forTest":null,"owner":"api","evidence":"known","use":"call","file":"internal/api/api.go","line":8,"column":12\}\]\}'
+
+-- go.mod --
+module example.com/m
+
+go 1.27.0
+-- architecture/model.yaml --
+version: 1
+module: example.com/m
+system: {id: m, name: M, description: A system.}
+people: []
+external_systems: []
+relationships: []
+containers:
+  - {id: app, name: App, technology: Go, description: The application.}
+layers:
+  - {id: core, directory: internal, description: The core., uses: [], external: []}
+components:
+  - {id: api, containers: [app], description: The interface., packages: [example.com/m/internal/api]}
+  - {id: store, containers: [app], description: The store., packages: [example.com/m/internal/store, example.com/m/internal/other]}
+test_modules: []
+rules: []
+-- internal/store/store.go --
+package store
+
+const Limit = 1
+
+type Store struct{}
+
+func Open(name string) Store { return Store{} }
+
+func (Store) Save(key string) error { return nil }
+
+func (Store) Load(key string) {}
+-- internal/store/size.go --
+package store
+
+func Size() int { return 1 }
+-- internal/api/api.go --
+package api
+
+import "example.com/m/internal/store"
+
+type saver interface{ Save(string) error }
+
+func Run(s saver) error {
+	_ = store.Open("a").Save("b")
+	return s.Save("c")
+}
+-- internal/api/api_test.go --
+package api
+
+import "example.com/m/internal/store"
+
+func save(s store.Store) error { return s.Save("d") }
+-- internal/other/other.go --
+package other
+
+import _ "example.com/m/internal/store"
+-- store.txt --
+package store
+
+const Limit = 1
+
+type Store struct{}
+
+func Open(name string, size int) Store { return Store{} }
+
+func (Store) Load(name string) {}
+-- size.txt --
+package store
+
+func Size() int { return 2 }
+-- api.txt --
+package api
+
+import "example.com/m/internal/store"
+
+type saver interface{ Save(string) error }
+
+func Run(s saver) error {
+	_ = store.Open("a", 1)
+	return s.Save("c")
+}
+-- api_test.txt --
+package api
+
+import _ "example.com/m/internal/store"
+-- changes.txt --
+internal/api/api.go
+internal/api/api_test.go
+internal/store/size.go
+internal/store/store.go
+-- absent.txt --
+starchart inspect: exported function, method or type not in base report
+-- proposal.txt --
+query "impact" version="2"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=true
+gaps ["dynamic-use","external-consumer","head","other-build","unsupported-change"]
+proposal "example.com/m/internal/store"
+base "$BASE" model=true
+affected "example.com/m/internal/store" owner="store" evidence="known" reasons=["proposed"]
+declaration "example.com/m/internal/store" "method" "Store" "Save" evidence="known" reasons=["proposed"] signature="func(key string) error" site={"file":"internal/store/store.go","line":9,"column":14}
+  use "example.com/m/internal/api" "internal" "example.com/m/internal/api" owner="api" evidence="known" use="call" at "internal/api/api_test.go":5:43
+  use "example.com/m/internal/api" "production" null owner="api" evidence="known" use="call" at "internal/api/api.go":8:22
+  use "example.com/m/internal/api" "production" null owner="api" evidence="unknown" use="dynamic-call" at "internal/api/api.go":9:11
+consumer "example.com/m/internal/api" "production" null owner="api" evidence="possible" reason="direct-import"
+  step "example.com/m/internal/store" "production" null "main" at "internal/api/api.go":3:8
+consumer "example.com/m/internal/other" "production" null owner="store" evidence="possible" reason="direct-import"
+  step "example.com/m/internal/store" "production" null "main" at "internal/other/other.go":3:10
+test "example.com/m/internal/api" "internal" "example.com/m/internal/api" owner="api" evidence="possible" reason="direct-import"
+  step "example.com/m/internal/store" "production" null "main" at "internal/api/api.go":3:8
+-- comparison.txt --
+query "impact" version="2"
+scope "example.com/m" go="$GOVERSION" goos="linux" goarch="amd64" tags=[] cgo=false tests=true
+gaps ["dynamic-use","external-consumer","other-build","unsupported-change"]
+proposal null
+base "$BASE" model=true
+affected "example.com/m/internal/api" owner="api" evidence="known" reasons=["changed-file"]
+  file "internal/api/api.go"
+  file "internal/api/api_test.go"
+affected "example.com/m/internal/store" owner="store" evidence="known" reasons=["changed-declaration","changed-file"]
+  file "internal/store/size.go"
+  file "internal/store/store.go"
+declaration "example.com/m/internal/store" "func" null "Open" evidence="known" reasons=["signature"] signature="func(name string) example.com/m/internal/store.Store" site={"file":"internal/store/store.go","line":7,"column":6}
+  use "example.com/m/internal/api" "production" null owner="api" evidence="known" use="call" at "internal/api/api.go":8:12
+declaration "example.com/m/internal/store" "method" "Store" "Load" evidence="known" reasons=["parameter-names"] signature="func(key string)" site={"file":"internal/store/store.go","line":11,"column":14}
+declaration "example.com/m/internal/store" "method" "Store" "Save" evidence="known" reasons=["removed"] signature="func(key string) error" site={"file":"internal/store/store.go","line":9,"column":14}
+  use "example.com/m/internal/api" "internal" "example.com/m/internal/api" owner="api" evidence="known" use="call" at "internal/api/api_test.go":5:43
+  use "example.com/m/internal/api" "production" null owner="api" evidence="known" use="call" at "internal/api/api.go":8:22
+  use "example.com/m/internal/api" "production" null owner="api" evidence="unknown" use="dynamic-call" at "internal/api/api.go":9:11
+consumer "example.com/m/internal/other" "production" null owner="store" evidence="possible" reason="direct-import"
+  step "example.com/m/internal/store" "production" null "main" at "internal/other/other.go":3:10
+test "example.com/m/internal/api" "internal" "example.com/m/internal/api" owner="api" evidence="known" reason="affected-package"
+head "$HEAD" model=true
+affected "example.com/m/internal/api" owner="api" evidence="known" reasons=["changed-file"]
+  file "internal/api/api.go"
+  file "internal/api/api_test.go"
+affected "example.com/m/internal/store" owner="store" evidence="known" reasons=["changed-declaration","changed-file"]
+  file "internal/store/size.go"
+  file "internal/store/store.go"
+declaration "example.com/m/internal/store" "func" null "Open" evidence="known" reasons=["signature"] signature="func(name string, size int) example.com/m/internal/store.Store" site={"file":"internal/store/store.go","line":7,"column":6}
+  use "example.com/m/internal/api" "production" null owner="api" evidence="known" use="call" at "internal/api/api.go":8:12
+declaration "example.com/m/internal/store" "method" "Store" "Load" evidence="known" reasons=["parameter-names"] signature="func(name string)" site={"file":"internal/store/store.go","line":9,"column":14}
+consumer "example.com/m/internal/other" "production" null owner="store" evidence="possible" reason="direct-import"
+  step "example.com/m/internal/store" "production" null "main" at "internal/other/other.go":3:10
+test "example.com/m/internal/api" "internal" "example.com/m/internal/api" owner="api" evidence="known" reason="affected-package"
+unknown null "file" "internal/api/api.go" "no-supported-change"
+unknown null "file" "internal/store/size.go" "no-supported-change"

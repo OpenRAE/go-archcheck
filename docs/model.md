@@ -221,7 +221,7 @@ See [Check reservation tags](check-module.md#check-reservation-tags) for the ste
 starchart [-model path] [-designs dir] [-base-model path -base-designs path] [-reservations path] [-code=false]
 starchart view [-model path] [-format html|json] [-observed [-tests] [-path FROM TO]]
 starchart reserve -repo owner/name -issue N [-designs dir]
-starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | [-edge FROM:TO] [-omit PATH:PATH | -model path]] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
+starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | [-edge FROM:TO] [-omit PATH:PATH | -model path]] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -symbol selector | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]
 ```
 
 All forms use the module root as the working directory.
@@ -249,7 +249,7 @@ Paths for `-model` and `-designs` are relative to that root. Other path flags ac
 
 ## Inspection
 
-`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | [-edge FROM:TO] [-omit PATH:PATH | -model path]] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]` reads one active build without design records.
+`starchart inspect [-tests] [-json] [-symbol selector | -type selector -interface selector | -path FROM TO | -components [-component ID | -base FILE | [-edge FROM:TO] [-omit PATH:PATH | -model path]] | -suggest [-model path] | -snapshot REVISION [-model path] | -impact -base FILE (-package PATH | -symbol selector | -head FILE -revisions BASE:HEAD -changes FILE) | -report UNIT -revision REV [-bind JSON]...]` reads one active build without design records.
 
 Only `-components`, `-suggest -model path` and `-snapshot REVISION -model path` read an architecture model.
 With `-model path`, `-components` reads a second model for a [trial](#component-trial).
@@ -262,8 +262,8 @@ It does not combine files from other targets as the ordinary checker does.
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-tests` | `false` | Include separate test variants. |
-| `-json` | `false` | Write compact JSON. Path and component reports have version `"2"`. All other reports have version `"1"`. |
-| `-symbol` | Empty | Select a declaration and its uses in this module. |
+| `-json` | `false` | Write compact JSON. Path reports, component reports, snapshots and impact reports have version `"2"`. All other reports have version `"1"`. |
+| `-symbol` | Empty | Select a declaration and its uses in this module. With `-impact`, propose a change to one exported function, method or type. |
 | `-type` | Empty | Select the type for an interface check. Requires `-interface`. |
 | `-interface` | Empty | Select the interface for `-type`. |
 | `-path` | `false` | Show one shortest directed import path with a source site for each step. Requires two selectors. |
@@ -275,7 +275,7 @@ It does not combine files from other targets as the ordinary checker does.
 | `-suggest` | `false` | Show candidate layers and component owners. |
 | `-model path` | None | Use a validated model with `-suggest`, `-snapshot` or `-components` only. With `-components`, try this model on the same build. |
 | `-snapshot` | Empty | Write a JSON snapshot with this commit ID. The snapshot always includes tests. |
-| `-impact` | `false` | Show the owners, importers and candidate tests of affected packages. Requires `-base`. |
+| `-impact` | `false` | Show the owners, importers, candidate tests and declaration uses of a change. Requires `-base`. |
 | `-package` | Empty | Propose a change to this package. Requires `-impact`. |
 | `-head` | Empty | Read the head snapshot from this file. Requires `-impact`, `-revisions` and `-changes`. |
 | `-revisions` | Empty | Give the expected commit IDs as `BASE:HEAD`. Requires `-impact`, `-head` and `-changes`. |
@@ -309,7 +309,7 @@ Only one of `-component`, `-base` and `-edge` is valid, and none of them permits
 Only one of `-omit` and `-model` is valid with `-components`. The command rejects both with `-component` and `-base`.
 
 The command rejects `-snapshot` and `-impact` with `-tests` or another query.
-`-impact` accepts `-package`, or `-head` with `-revisions` and `-changes`, but not both.
+`-impact` requires exactly one of `-package`, `-symbol`, and `-head` with `-revisions` and `-changes`.
 
 A commit ID has 40 or 64 lowercase hexadecimal digits and is not all zeros.
 The two IDs of `-revisions` must differ.
@@ -869,28 +869,39 @@ The [trial design](../architecture/component-trial.md) defines the complete cont
 ### Package impact
 
 `-snapshot REVISION` writes the inventory of one build with its tests, a commit ID and, with `-model path`, the package owners.
-The output is always JSON. Its limit is 8 MiB.
+It also writes the exported functions, methods and types of the production packages, with their uses in the module.
+
+The output is always JSON. Its limit is 32 MiB.
 
 | Report element | Fields |
 | --- | --- |
-| Snapshot | `query` (`"snapshot"`), `version` (`"1"`), `revision`, `scope`, `gaps`, `model`, `assignments`, `packages`. |
+| Snapshot | `query` (`"snapshot"`), `version` (`"2"`), `revision`, `scope`, `gaps`, `model`, `assignments`, `packages`, `declarations`, `interfaceUses`. |
 | Assignment | `package`, `component`. |
+| Declaration | `package`, `kind`, `receiver`, `name`, `signature`, `typeParameters`, `parameters`, `results`, `site`, `uses`. |
+| Interface use | `name`, `parameters`, `results`, `uses`. |
+| Uses | `file`, `use`, `sites`. Each site is a pair of line and column. |
 
-`-impact` reads unchanged snapshots, each with the [file rules of a base report](#component-comparison).
-The same rules apply to the changed file list.
+A snapshot discloses these names, signatures and source positions. It contains no function bodies.
+
+The command does not read a version `"1"` snapshot. Write both snapshots with the same Starchart version.
+
+`-impact` reads unchanged snapshots. The name and link rules of a [base report](#component-comparison) apply to each snapshot and to the changed file list.
+The size limits are different, as the table below shows.
 
 The list has the output format of `git diff --name-only -z --no-renames`. Each name ends with a NUL byte.
 The command compares the names with the snapshots and does not open them.
 
 | Report element | Fields |
 | --- | --- |
-| Report | `query` (`"impact"`), `version` (`"1"`), `proposal`, `scope`, `gaps`, `base`, `head`, `unknown`. |
-| Base, head | `revision`, `model`, `affected`, `consumers`, `tests`. |
+| Report | `query` (`"impact"`), `version` (`"2"`), `proposal`, `scope`, `gaps`, `base`, `head`, `unknown`. |
+| Base, head | `revision`, `model`, `affected`, `declarations`, `consumers`, `tests`. |
 | Affected package | `package`, `owner`, `evidence`, `reasons`, `files`. |
+| Declaration | `package`, `kind`, `receiver`, `name`, `evidence`, `reasons`, `signature`, `site`, `uses`. |
+| Use | `path`, `variant`, `forTest`, `owner`, `evidence`, `use`, `file`, `line`, `column`. |
 | Consumer, test | `path`, `variant`, `forTest`, `owner`, `evidence`, `reason`, `steps`. |
 | Unknown item | `side`, `kind`, `name`, `reason`. |
 
-`proposal` gives the package of `-package`, and `head` is then `null`.
+`proposal` gives the package of `-package` or of the `-symbol` declaration, and `head` is then `null`.
 Each step has the fields of an [import path report](#import-path-reports).
 
 An affected package has one or more of these reasons.
@@ -900,7 +911,8 @@ An affected package has one or more of these reasons.
 | `changed-file` | The package has a listed file at this revision. |
 | `added`, `removed` | Only the head, or only the base, has the package. |
 | `reassigned` | The two models give different owners. |
-| `proposed` | `-package` selects the package. |
+| `changed-declaration` | An exported declaration of the package changed. |
+| `proposed` | `-package` selects the package, or `-symbol` selects its declaration. |
 
 `consumers` gives production packages. `tests` gives internal and external test packages.
 A package is not a consumer if a change affects its production variant.
@@ -913,16 +925,56 @@ It is also `known` for an affected test variant, with the reason `affected-packa
 
 A listed file affects only the variants that contain it. All other reasons affect all variants of the package.
 
+`declarations` compares the exported functions, methods and types of the production packages.
+It is empty for `-package`. Each declaration has one of these reasons.
+
+| Declaration reason | Meaning |
+| --- | --- |
+| `added`, `removed` | Only the head, or only the base, has the declaration. |
+| `signature` | The text of a type parameter, a parameter type or a result type differs. |
+| `parameter-names` | Only the names of parameters or results differ. |
+| `proposed` | `-symbol` selects the declaration. |
+
+The base side keeps the site and the uses of a removed declaration.
+The `evidence` of a use separates references from unresolved calls.
+
+| Use evidence | Meaning |
+| --- | --- |
+| `known` | The source at this site refers to the declaration. |
+| `unknown` | The site uses an interface method with the same name and the same number of parameters and results. The target is not resolved, and the site can have no relation to the declaration. |
+
+`consumers` and `tests` still show import paths. A package can thus be a `possible` importer and also have a `known` use.
+
+A `known` test variant belongs to the affected package. It can have no use of the declaration.
+
+No reason states that a change is compatible, or that it has a runtime effect.
+The report does not detect or explain these changes:
+
+- A function body or a comment.
+- The definition of a type that both revisions have.
+- A constant, a variable, an unexported declaration or an exported method of an unexported type.
+- A change between a value receiver and a pointer receiver.
+
+The report also gives no use for these sites:
+
+- An assignment or a conversion of a type to an interface.
+- A call through a function value. Only the use that takes the value is known.
+- A file that imports `C`.
+
+The types can be identical when `signature` differs only in the name of a type parameter or in an alias.
+
 | Unknown reason | Meaning |
 | --- | --- |
 | `outside-inventory` | Neither snapshot has the listed file. |
 | `not-in-changes` | The snapshots show a different file that the list does not contain. |
+| `no-supported-change` | The listed production file contains no declaration of the report. |
+| `no-typed-syntax` | The file imports `C`, so the report finds no uses in it. |
 | `no-component` | The model gives no component for the package. |
 
 A null `side` applies to both revisions.
 A snapshot has no content hash, so the report cannot find an omitted file with the same imports and import sites.
 
-`gaps` always has `dynamic-use`, `external-consumer` and `other-build`.
+`gaps` always has `dynamic-use`, `external-consumer`, `other-build` and `unsupported-change`.
 A proposal adds `head`. A snapshot without a model adds `base-model` or `head-model`.
 
 A proposal permits unknown settings. A comparison requires two complete snapshots with equal settings.
@@ -932,21 +984,24 @@ Each of these conditions gives status `1` and no report. `<side>` is `base` or `
 | Condition | Message |
 | --- | --- |
 | File that the command cannot read or does not permit | `cannot read <side> report` or `cannot read changed file list` |
-| File larger than 8 MiB | `<side> report exceeds 8 MiB` or `changed file list exceeds 8 MiB` |
+| Snapshot larger than 32 MiB, or list larger than 8 MiB | `<side> report exceeds 32 MiB` or `changed file list exceeds 8 MiB` |
 | Changed or damaged snapshot | `<side> report is malformed; write it again with starchart inspect -snapshot REVISION` |
-| Other report or version | `<side> report is incompatible: not snapshot report version 1` |
+| Other report or version | `<side> report is incompatible: not snapshot report version 2` |
 | Unknown setting | `<side> report is incomplete: unknown` and the field name |
 | Other missing evidence | `<side> report is incomplete: evidence gap` |
 | Commit ID that differs from `-revisions` | `<side> report has a different revision` |
 | Different setting | `head report is incompatible: different` and the field name |
 | Incorrect list format | `changed file list is malformed; write it with git diff --name-only -z --no-renames` |
 | Package that the base snapshot does not have | `package not in base report` |
+| `-symbol` declaration that the base snapshot does not have or support | `exported function, method or type not in base report` |
+| Selector with two different matches | `ambiguous declaration` |
+| More than 250,000 uses on one side | `impact report exceeds 250000 declaration uses` |
 | More than 250,000 steps on one side | `impact report exceeds 250000 path steps` |
-| Snapshot larger than 8 MiB during capture | `snapshot exceeds 8 MiB` |
+| Snapshot larger than 32 MiB during capture | `snapshot exceeds 32 MiB` |
 
 The report does not permit you to omit tests.
 See [Trace a package change](check-module.md#trace-a-package-change) for the steps.
-The [impact design](../architecture/package-impact.md) defines the complete contract.
+The [package design](../architecture/package-impact.md) and the [declaration design](../architecture/declaration-impact.md) define the complete contract.
 
 ## View command
 

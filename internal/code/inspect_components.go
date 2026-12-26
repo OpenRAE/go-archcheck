@@ -74,7 +74,7 @@ func InspectComponents(ctx context.Context, dir string, m *model.Model, id strin
 			return ComponentInspection{}, err
 		}
 	}
-	r, err := inspectBuild(ctx, dir, false)
+	r, err := inspectBuild(ctx, dir)
 	if err != nil {
 		return ComponentInspection{}, err
 	}

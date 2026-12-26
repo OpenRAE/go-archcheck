@@ -8,9 +8,9 @@ import (
 	"strings"
 )
 
-// inspectBuild loads the current build with its toolchain and build tags.
-func inspectBuild(ctx context.Context, dir string, tests bool) (Inspection, error) {
-	r, err := Inspect(ctx, dir, tests)
+// inspectBuild loads the current production build with its toolchain and build tags.
+func inspectBuild(ctx context.Context, dir string) (Inspection, error) {
+	r, err := Inspect(ctx, dir, false)
 	if err != nil {
 		return Inspection{}, err
 	}
