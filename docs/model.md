@@ -176,9 +176,12 @@ The slug has lowercase letters and digits in groups separated by hyphens.
 A record starts with YAML front matter between two `---` lines.
 Each line ends with LF or CRLF. The closing line can also be the end of the file.
 
-The `design` integer must match the number in the file name. Each record has a different design number.
+The `design` field must be an integer that matches the number in the file name. Each record has a different design number.
 
-The `issue` integer must be positive. The `title` must contain text.
+The `issue` field must be a positive integer. The `title` field must be a string that is not blank.
+
+The checker does not convert other YAML types. For example, `1.0` is not an integer, and `true` is not a string.
+Put quotation marks around a title that YAML reads as a different type, such as a number or a date.
 
 With `-base-model` and `-base-designs`, the checker reports a structural change that adds no record with a new design number.
 A new slug for an existing design number is not a new record.
